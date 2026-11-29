@@ -53,7 +53,7 @@ pnpm check                                                   # svelte-check: the
 - `REDUCK_MCP_URL` points the `reduck` and `muse` arms at another Reduck MCP (default `https://mcp.reduck.ai`). `REDUCK_API_KEY`, when set, is used instead of the CLI's OAuth login, which lives one hour and is refreshed before each Claude Code run.
 - Each runner file is a lane, and the lanes run at once: Muse does not wait for ShopDuck. The runs of one file take turns, as the Claude arms drive the same Chrome.
 - A run leaves its conversation in `runs/<time>/<task>.<arm>/session.json`, the same shape whatever the runner (`Session` in `session.ts`), and one row in `runs/<time>/results.jsonl`: the prompt, verdict (null until reviewed), outcome, time, cost and the answer.
-- A run that did not go end to end (a crash, a timeout, a browser that stopped answering: `faults.ts`) is kept under `runs/_faulty/`, out of the page: run it again.
+- A run that did not go end to end (a crash, a timeout, a browser that stopped answering: `faults.ts`) is kept under `runs/_faulty/`, out of the page: run it again. When the question went through and only its recording failed, record it from the agent's own conversation instead: `pnpm bench --task <id> --arm muse --read <chat id> --into <time>` (Muse: before the next call resets the account).
 - Importing `run.ts` starts the benchmark.
 
 ## What a run is scored on

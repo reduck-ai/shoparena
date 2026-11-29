@@ -4,6 +4,10 @@
  *
  *   pnpm bench                                        # every task, every arm
  *   pnpm bench --task t1 --arm muse,shopduck --timeout 10   # minutes per run, default 15
+ *   pnpm bench --task t1 --arm muse --read <chat id> --into <time>
+ *
+ * `--read` records a run whose question went through but whose recording failed, from the
+ * conversation the agent holds (the runner's `read`), and `--into` files it with its own call.
  *
  * An arm is a runner under its name (`runners/`): given the prompt, it returns the conversation.
  * One call writes into `runs/<time>/`, which is published as it is once committed to `main`. The
@@ -32,7 +36,9 @@ const { values: flags } = parseArgs({
 	options: {
 		task: { type: "string" },
 		arm: { type: "string" },
-		timeout: { type: "string", default: "15" }
+		timeout: { type: "string", default: "15" },
+		read: { type: "string" },
+		into: { type: "string" }
 	}
 });
 /** `--task` and `--arm` each take one name or a comma-separated list. */
@@ -40,9 +46,11 @@ const only = (flag: string | undefined) => (flag ? new Set(flag.split(",")) : nu
 const onlyTasks = only(flags.task);
 const arms = flags.arm?.split(",") ?? Object.keys(runners);
 for (const arm of arms) if (!runners[arm]) throw new Error(`no arm ${arm}: ${Object.keys(runners).join(", ")}`);
+if (flags.read && (onlyTasks?.size !== 1 || arms.length !== 1 || !runners[arms[0]].read))
+	throw new Error(`--read takes one --task and one --arm of: ${Object.keys(runners).filter((a) => runners[a].read).join(", ")}`);
 const timeoutMs = Number(flags.timeout) * 60_000;
 const RUNS = join(import.meta.dirname, "runs");
-const out = join(RUNS, new Date().toISOString().replace(/[:.]/g, "-"));
+const out = join(RUNS, flags.into ?? new Date().toISOString().replace(/[:.]/g, "-"));
 mkdirSync(out, { recursive: true });
 
 async function run(task: Task, arm: string) {
@@ -56,7 +64,7 @@ async function run(task: Task, arm: string) {
 	try {
 		// A runner that does not watch the signal is left behind when the time is up.
 		session = await Promise.race([
-			runners[arm](task.prompt, timeout),
+			flags.read ? runners[arm].read!(flags.read, timeout) : runners[arm](task.prompt, timeout),
 			new Promise<never>((_, stop) => timeout.addEventListener("abort", () => stop(timeout.reason)))
 		]);
 	} catch (e) {

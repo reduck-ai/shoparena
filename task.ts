@@ -12,8 +12,12 @@ import type { Session } from "./session.ts";
 
 /** What a task runs on: given the prompt, it returns the conversation, and throws when the run
  *  did not come to an end. How it reaches its agent (a CLI, an HTTP API, a Reduck script) is its
- *  own. A file of `runners/` default-exports its runners by name, and the name is the run's arm. */
-export type Runner = (prompt: string, signal: AbortSignal) => Promise<Session>;
+ *  own. A file of `runners/` default-exports its runners by name, and the name is the run's arm.
+ *  `read` returns a conversation the agent already holds, by its own id: a run that went through
+ *  but whose recording failed is recorded again from it (`pnpm bench --read`). */
+export type Runner = ((prompt: string, signal: AbortSignal) => Promise<Session>) & {
+	read?: (id: string, signal: AbortSignal) => Promise<Session>;
+};
 /** Whether a run succeeded, and why. `products` are those its answer gives, each read live from
  *  its store: `ok` when it exists, is in stock, fits the ask and costs what the answer said, so
  *  the run passes only when it gives some and every one is ok. `wasted` counts the calls that

@@ -30,10 +30,9 @@ type Action = {
  *  learns along the way. */
 let reset: Promise<unknown> | undefined;
 
-const muse: Runner = async (prompt, signal) => {
-	await (reset ??= reduck("reduck/muse.ai/reset_muse", { confirm: "true" }));
-	const asked = await reduck("reduck/muse.ai/ask", { question: prompt });
-	const chat_id: string = asked.threadId;
+/** A chat as a run, read from Muse alone: so a run whose question went through is recorded again
+ *  from its chat id, until the next reset deletes the chat. */
+async function read(chat_id: string, signal: AbortSignal) {
 	let chat = await reduck("reduck/muse.ai/get_chat", { chat_id });
 	while (chat.chat.status !== "completed") {
 		// A run past its time stops reading: the next run's Muse scripts would run beside it.
@@ -45,6 +44,7 @@ const muse: Runner = async (prompt, signal) => {
 
 	// The answer is what Muse showed, its cards included: it can put the link asked for in a card
 	// and not in its text. The card of a browser task is the task's title, not an answer.
+	const asked = (chat.messages as Posted[]).find((m) => m.role === "user")!;
 	const shown = (chat.messages as Posted[]).filter(
 		(m) => m.role === "assistant" && m.type !== "event" && m.text && m.kind !== "browser_task"
 	);
@@ -54,7 +54,7 @@ const muse: Runner = async (prompt, signal) => {
 		...actions.map(
 			(a): Step => ({
 				kind: "tool",
-				at: a.created_at ?? asked.askedAt,
+				at: a.created_at ?? asked.createdAt,
 				end: a.created_at,
 				tool: a.agent_depth ? "muse-browser" : "muse",
 				input: { description: a.title, kind: a.kind, id: a.id },
@@ -67,14 +67,14 @@ const muse: Runner = async (prompt, signal) => {
 
 	// Muse's own times, not the script runs': a run starts before the question is sent, and the
 	// chat is read some time after Muse's last message.
-	const start = asked.askedAt ?? steps[0]?.at;
+	const start = asked.createdAt;
 	const end = shown.at(-1)?.createdAt ?? start;
 	const answer = shown.map((m) => m.text).join("\n\n");
 	return {
 		id: chat_id,
-		path: asked.url,
+		path: `https://muse.ai/thread/${chat_id}`,
 		title: null,
-		ask: prompt,
+		ask: asked.text ?? "",
 		answer,
 		start,
 		end,
@@ -86,6 +86,15 @@ const muse: Runner = async (prompt, signal) => {
 		context: { start: 0, peak: 0, end: 0 },
 		cost: null
 	};
-};
+}
+
+const muse: Runner = Object.assign(
+	async (prompt: string, signal: AbortSignal) => {
+		await (reset ??= reduck("reduck/muse.ai/reset_muse", { confirm: "true" }));
+		const asked = await reduck("reduck/muse.ai/ask", { question: prompt });
+		return read(asked.threadId, signal);
+	},
+	{ read }
+);
 
 export default { muse };
