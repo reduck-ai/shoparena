@@ -50,16 +50,6 @@ export function verdictLabel(run: Run): string {
 		: `${mark} ${v.pass ? "Passed" : "Failed"}`;
 }
 
-/** When a trial's newest run started: its id is the ISO time of that `pnpm bench` call, with
- *  `-` for `:` and `.`. */
-export const day = (trial: Trial) =>
-	new Date(trial.id.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+)Z$/, "T$1:$2:$3.$4Z")).toLocaleString("en-GB", {
-		day: "numeric",
-		month: "short",
-		hour: "2-digit",
-		minute: "2-digit"
-	});
-
 type Line = { n: string; word: string };
 
 /** One metric against another's, a run's or a tool's mean, as a ratio worded for whichever

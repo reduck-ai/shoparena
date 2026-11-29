@@ -1,43 +1,79 @@
 <!--
-	Every task with results as one table: a row per task, on its newest prompt, and a column per
-	runner, its newest run on that prompt. A cell shows the run's grade and time, and the row's
-	winner has the medal; a column head counts its wins. A click on a row opens it in place: each
-	run's cost, best price, calls and reason, then the prompt and "Replay", the runs side by side.
+	Two tabs over the tasks' newest trials (`latest`): Leaderboard, a row per runner, ranked by how
+	many trials it won; Per task, a row per task: its prompt cut to one line (whole on hover), its
+	winner, and each runner's price or time (with details, its products beside it). A row opens its
+	replay.
 -->
 <script lang="ts">
-	import { faMedal, faPlay } from "@fortawesome/free-solid-svg-icons";
+	import { faMedal } from "@fortawesome/free-solid-svg-icons";
 	import { FontAwesomeIcon } from "@fortawesome/svelte-fontawesome";
-	import { SvelteSet } from "svelte/reactivity";
 	import { clock } from "./chat/Timeline.svelte";
-	import {
-		ARM_NAMES,
-		day,
-		found,
-		latest,
-		outcome,
-		usd,
-		verdictLabel,
-		type TaskTrials,
-		type Trial
-	} from "./run.ts";
+	import { ARM_NAMES, best, latest, outcome, verdictLabel, type Run, type TaskTrials, type Trial } from "./run.ts";
 
 	let { tasks }: { tasks: TaskTrials[] } = $props();
 
 	const rows = $derived(
 		tasks.map((task) => {
 			const trial = latest(task);
-			return { task, trial, winner: outcome(trial.runs).winner };
+			return { task, trial, result: outcome(trial.runs) };
 		})
 	);
 	/** The runners in a fixed order, those with a run on the page only. */
 	const arms = $derived(
 		Object.keys(ARM_NAMES).filter((arm) => rows.some((r) => r.trial.runs.some((run) => run.arm === arm)))
 	);
-	const open = new SvelteSet<string>();
-	const toggle = (id: string) => (open.has(id) ? open.delete(id) : open.add(id));
+	/** Each runner over the trials it ran: wins first, then the win rate. */
+	const board = $derived(
+		arms
+			.map((arm) => {
+				const runs = rows.flatMap((r) => r.trial.runs.filter((run) => run.arm === arm));
+				const wins = rows.filter((r) => r.result.winner?.arm === arm).length;
+				return {
+					arm,
+					trials: runs.length,
+					wins,
+					passed: runs.filter((r) => r.verdict?.pass).length,
+					time: runs.reduce((s, r) => s + r.wallMs, 0) / runs.length
+				};
+			})
+			.sort((a, b) => b.wins - a.wins || b.wins / b.trials - a.wins / a.trials)
+	);
+
+	/** What a runner's cell on Per task shows: its best price or its time. `score` is what the row's
+	 *  best is the lowest of, null for a run that has none: only a run that passed is fastest. */
+	const SHOWN: Record<string, { label: string; value: (run: Run) => string; score: (run: Run) => number | null }> = {
+		price: {
+			label: "Price",
+			value: (run) => best(run)?.toFixed(2) ?? (run.verdict?.pass === false ? "failed" : "–"),
+			score: best
+		},
+		time: {
+			label: "Time",
+			value: (run) => clock(run.wallMs),
+			score: (run) => (run.verdict?.pass ? run.wallMs : null)
+		}
+	};
+	const TABS = { leaderboard: "Leaderboard", tasks: "Per task" };
+
+	/** The tab, what cells show and the details are the address (`?tab=tasks&show=time&details`),
+	 *  each its first choice when absent. */
+	const params = new URLSearchParams(location.search);
+	const param = (key: string, choices: object) => {
+		const v = params.get(key);
+		return v && v in choices ? v : Object.keys(choices)[0];
+	};
+	let tab = $state(param("tab", TABS));
+	let show = $state(param("show", SHOWN));
+	let details = $state(params.has("details"));
+	$effect(() => {
+		const q = new URLSearchParams({ tab, show });
+		if (details) q.set("details", "");
+		history.replaceState(null, "", `?${q}`.replace(/=$/, ""));
+	});
 
 	const replay = (trial: Trial) =>
 		`?${trial.runs.map((r) => `run=${encodeURIComponent(r.id)}`).join("&")}&t=end`;
+	const percent = (n: number, of: number) => `${Math.round((100 * n) / of)}%`;
 </script>
 
 <main>
@@ -63,54 +99,76 @@
 	</header>
 
 	{#if rows.length}
+		<nav>
+			{#each Object.entries(TABS) as [key, label] (key)}
+				<button class:on={tab === key} onclick={() => (tab = key)}>{label}</button>
+			{/each}
+			{#if tab === "tasks"}
+				<span role="group" aria-label="Show">
+					<small>Show</small>
+					{#each Object.entries(SHOWN) as [key, { label }] (key)}
+						<button class:on={show === key} onclick={() => (show = key)}>{label}</button>
+					{/each}
+					<label><input type="checkbox" bind:checked={details} /> Details</label>
+				</span>
+			{/if}
+		</nav>
 		<!-- Wider than a phone with several runners: the table scrolls in its own box, not the page. -->
 		<div class="scroll">
-			<div role="table" aria-label="Results" style:--arms={arms.length}>
-				<div class="row head" role="row">
-					<span role="columnheader">Task</span>
-					{#each arms as arm (arm)}
-						{@const wins = rows.filter((r) => r.winner?.arm === arm).length}
-						<span role="columnheader" class="arm" style:--arm="var(--{arm})">
-							{ARM_NAMES[arm]}
-							<small>{wins} {wins === 1 ? "win" : "wins"}</small>
-						</span>
-					{/each}
-				</div>
-				{#each rows as { task, trial, winner } (task.id)}
-					{@const expanded = open.has(task.id)}
-					<div class="row" class:expanded role="row">
-						<button class="task" role="rowheader" aria-expanded={expanded} onclick={() => toggle(task.id)}>
-							<span class="caret">{expanded ? "▾" : "▸"}</span>{task.name}
-						</button>
-						{#each arms as arm (arm)}
-							{@const run = trial.runs.find((r) => r.arm === arm)}
-							<div class="cell" role="cell" style:--arm="var(--{arm})">
-								{#if run}
-									<span class="grade" class:pass={run.verdict?.pass} class:fail={run.verdict?.pass === false}>
-										{#if run === winner}<FontAwesomeIcon icon={faMedal} />{/if}
-										{verdictLabel(run)}
-									</span>
-									<span class="n">{clock(run.wallMs)}</span>
-									{#if expanded}
-										<span class="n">{[run.costUsd !== null && usd(run.costUsd), found(run)].filter(Boolean).join(" · ")}</span>
-										{#if run.verdict?.detail}<p class="why">{run.verdict.detail}</p>{/if}
-									{/if}
-								{:else}
-									<span class="none">–</span>
-								{/if}
-							</div>
+			{#if tab === "leaderboard"}
+				<table>
+					<thead>
+						<tr><th>Agent</th><th class="n">Win rate</th><th class="n">Passed</th><th class="n">Avg time</th></tr>
+					</thead>
+					<tbody>
+						{#each board as r, i (r.arm)}
+							<tr>
+								<td class="arm" style:--arm="var(--{r.arm})">
+									{ARM_NAMES[r.arm]}{#if i === 0 && r.wins}<FontAwesomeIcon icon={faMedal} />{/if}
+								</td>
+								<td class="n strong">{percent(r.wins, r.trials)}</td>
+								<td class="n">{r.passed} of {r.trials}</td>
+								<td class="n">{clock(r.time)}</td>
+							</tr>
 						{/each}
-					</div>
-					{#if expanded}
-						<div class="more" role="row">
-							<p class="prompt">{trial.runs[0].prompt}</p>
-							<span>{day(trial)}</span>
-							<a class="open" href={replay(trial)}><FontAwesomeIcon icon={faPlay} /> Replay</a>
-						</div>
-					{/if}
-				{/each}
-			</div>
+					</tbody>
+				</table>
+			{:else}
+				<table class="tasks" class:details>
+					<thead>
+						<tr>
+							<th>Prompt</th>
+							<th>Winner</th>
+							{#each arms as arm (arm)}
+								<th class="n arm" style:--arm="var(--{arm})">{ARM_NAMES[arm]}</th>
+								{#if details}<th class="n">Products</th>{/if}
+							{/each}
+						</tr>
+					</thead>
+					<tbody>
+						{#each rows as { task, trial, result } (task.id)}
+							{@const scores = trial.runs.map(SHOWN[show].score).filter((n) => n !== null)}
+							<tr>
+								<td title={trial.runs[0].prompt}><a href={replay(trial)}>{trial.runs[0].prompt}</a></td>
+								<td class:muted={!result.winner} title={result.text}>
+									{#if result.winner}
+										<span class="arm" style:--arm="var(--{result.winner.arm})">{ARM_NAMES[result.winner.arm]}</span>
+									{:else}{result.text}{/if}
+								</td>
+								{#each arms as arm (arm)}
+									{@const run = trial.runs.find((r) => r.arm === arm)}
+									<td class="n" class:strong={run && scores.length && SHOWN[show].score(run) === Math.min(...scores)} title={run?.verdict?.detail}>
+										{run ? SHOWN[show].value(run) : "–"}
+									</td>
+									{#if details}<td class="n" title={run?.verdict?.detail}>{run ? verdictLabel(run) : "–"}</td>{/if}
+								{/each}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			{/if}
 		</div>
+		{#if tab === "tasks" && show === "price"}<p class="note">Price: the lowest price among the products that are in stock and fit the ask. Hover a cell for why.</p>{/if}
 	{:else}
 		<p class="empty">No results yet.</p>
 	{/if}
@@ -184,146 +242,131 @@
 		line-height: 24px;
 		color: var(--ink-2);
 	}
+	nav,
+	nav span {
+		display: flex;
+		gap: 4px;
+	}
+	nav {
+		margin-bottom: 12px;
+	}
+	/* What the cells show is theirs, so its control sits at the right, over them. */
+	nav span {
+		margin-left: auto;
+		align-items: center;
+		color: var(--ink-3);
+		font-size: 13px;
+	}
+	nav label {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-left: 12px;
+		cursor: pointer;
+	}
+	nav button {
+		padding: 6px 12px;
+		border: 0;
+		border-radius: 8px;
+		background: none;
+		font: inherit;
+		font-weight: 500;
+		color: var(--ink-3);
+		cursor: pointer;
+	}
+	nav button:hover {
+		color: var(--ink);
+	}
+	nav .on {
+		background: rgb(17 24 39 / 0.06);
+		color: var(--ink);
+	}
 	.scroll {
 		overflow-x: auto;
 		border: 1px solid var(--line);
 		border-radius: 12px;
 		background: white;
 	}
-	/* Each row is its own grid on the same tracks, so the columns line up. */
-	.row,
-	.more {
-		display: grid;
-		grid-template-columns: minmax(200px, 1.4fr) repeat(var(--arms), minmax(150px, 1fr));
-		min-width: calc(200px + var(--arms) * 150px);
+	/* One line a row: what does not fit ends in "…", and its hover says it whole. */
+	table {
+		width: 100%;
+		min-width: 560px;
+		table-layout: fixed;
+		border-collapse: collapse;
+	}
+	th,
+	td {
+		padding: 10px 16px;
+		text-align: left;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	th {
+		color: var(--ink-3);
+		font-size: 12px;
+		font-weight: 500;
+	}
+	td {
 		border-top: 1px solid var(--line);
 	}
-	.head {
-		border-top: 0;
-		color: var(--ink-3);
-		font-size: 12px;
+	.tasks th:first-child {
+		width: 46%;
 	}
-	.head > span {
-		padding: 12px 16px;
+	/* Details adds a column per runner: the prompt gives them its room. */
+	.tasks.details th:first-child {
+		width: 28%;
 	}
-	/* A runner's name after its dot, in its colour, `--arm`. */
-	.arm {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0 8px;
+	.n {
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+		color: var(--ink-2);
+	}
+	.strong {
 		color: var(--ink);
-		font-size: 14px;
 		font-weight: 600;
 	}
+	.muted {
+		color: var(--ink-3);
+	}
+	/* A runner's name after its dot, in its colour, `--arm`. */
 	.arm::before {
 		content: "";
+		display: inline-block;
 		width: 8px;
 		height: 8px;
+		margin-right: 8px;
 		border-radius: 50%;
 		background: var(--arm);
+		vertical-align: 1px;
 	}
-	.arm small {
-		flex-basis: 100%;
-		padding-left: 16px;
-		color: var(--ink-3);
-		font-size: 12px;
-		font-weight: 400;
+	td.arm {
+		font-weight: 600;
+		:global(svg) {
+			margin-left: 8px;
+			color: var(--arm);
+		}
 	}
-	/* The whole row opens it: the button's box is stretched over the row. */
-	.row {
+	/* The prompt's link is stretched over its row: the whole row opens the replay. */
+	tbody tr {
 		position: relative;
 	}
-	.task::after {
+	tbody tr:hover {
+		background: rgb(17 24 39 / 0.02);
+	}
+	td a {
+		color: var(--ink);
+		text-decoration: none;
+	}
+	td a::after {
 		content: "";
 		position: absolute;
 		inset: 0;
 	}
-	.task {
-		display: flex;
-		align-items: baseline;
-		gap: 8px;
-		padding: 12px 16px;
-		border: 0;
-		background: none;
-		font: inherit;
-		font-weight: 600;
-		text-align: left;
-		color: var(--ink);
-		cursor: pointer;
-	}
-	.row:not(.head):hover {
-		background: rgb(17 24 39 / 0.02);
-	}
-	.caret {
-		color: var(--ink-3);
-	}
-	.cell {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		padding: 12px 16px;
-		font-variant-numeric: tabular-nums;
-	}
-	.grade {
-		display: flex;
-		align-items: baseline;
-		gap: 6px;
-		color: var(--ink-3);
-		font-weight: 500;
-	}
-	.grade.pass {
-		color: var(--pass);
-	}
-	.grade.fail {
-		color: var(--fail);
-	}
-	.grade :global(svg) {
-		color: var(--arm);
-	}
-	.n,
-	.none {
+	.note {
+		margin: 8px 0 0;
 		color: var(--ink-3);
 		font-size: 13px;
-	}
-	.why {
-		margin: 6px 0 0;
-		color: var(--ink-2);
-		font-size: 13px;
-		line-height: 18px;
-	}
-	/* The opened row's prompt, date and replay, under its cells. */
-	.more {
-		grid-template-columns: 1fr auto auto;
-		align-items: center;
-		gap: 16px;
-		padding: 12px 16px;
-		border-top-style: dashed;
-		color: var(--ink-3);
-		font-size: 13px;
-	}
-	.prompt {
-		margin: 0;
-		white-space: pre-wrap;
-		color: var(--ink-2);
-	}
-	.open {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		padding: 6px 14px;
-		border-radius: 8px;
-		background: var(--ink);
-		color: #f9fafb;
-		font-size: 14px;
-		font-weight: 500;
-		text-decoration: none;
-		:global(svg) {
-			font-size: 11px;
-		}
-	}
-	.open:hover {
-		background: #1f2937;
 	}
 	.empty {
 		color: var(--ink-3);
