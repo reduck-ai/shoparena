@@ -73,7 +73,7 @@ pnpm check                                                   # svelte-check: the
   claude mcp add --transport http shopping-arena http://127.0.0.1:7802/mcp
   ```
 
-  `list_runs`, `read_session` and `read_step`, `dump_sessions` (several, whole to one file, images left out), `set_verdict` (a run's verdict), and `list_sessions` for any other Claude Code session.
+  `list_runs`, `read_session` and `read_step`, `dump_sessions` (several, whole to one file, images left out), `grep` (every match in several, links by default, with the raw text around it), `set_verdict` (a run's verdict), and `list_sessions` for any other Claude Code session.
 
 ## Publish
 

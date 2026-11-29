@@ -190,6 +190,32 @@ function build() {
 	);
 
 	server.registerTool(
+		"grep",
+		{
+			description:
+				"Search several sessions as grep does, in what the agent said, its calls' inputs and their results. Each match comes with the raw text around it, headed by its session, its step and the call it is in. The default pattern matches links: the products an agent could read, and where each came from. Muse's steps are its own reports, not the pages: what it read is in its screenshots.",
+			inputSchema: {
+				ids: z.array(id).min(1),
+				pattern: z.string().default("https?://[^\\s\"'<>()\\[\\]\\\\`]+").describe("A JavaScript regular expression."),
+				around: z.number().int().min(0).default(500).describe("Characters kept on each side of a match."),
+				cwd
+			}
+		},
+		async ({ ids, pattern, around, cwd: dir = process.cwd() }) => {
+			const text = ids.flatMap((i) =>
+				open(i, dir).steps.flatMap((step, n) => {
+					const said = step.kind === "text" ? step.text : `${JSON.stringify(step.input)}\n${step.result}`;
+					const call = step.kind === "tool" ? `${step.tool} ${JSON.stringify(step.input)}`.slice(0, 300) : "text";
+					return [...said.matchAll(new RegExp(pattern, "g"))].map(
+						(m) => `# ${i} step ${n}: ${call}\n${said.slice(Math.max(0, m.index - around), m.index + m[0].length + around)}`
+					);
+				})
+			);
+			return { content: [{ type: "text" as const, text: text.join("\n\n") }] };
+		}
+	);
+
+	server.registerTool(
 		"set_verdict",
 		{
 			description:
