@@ -13,8 +13,7 @@
 	"scripts": {
 		"bench": "node run.ts",
 		"mcp": "node --watch mcp.ts",
-		"replay": "vite",
-		"export": "node export.ts",
+		"serve": "vite",
 		"build": "vite build",
 		"check": "svelte-check"
 	},

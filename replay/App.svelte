@@ -1,37 +1,18 @@
 <!--
-	The route. `?run=<ref>&run=<ref>` compares those runs; without one, every task with its results.
-	A ref is a run id, or `<id>@<stage>` to pin that lane to a stage, so `?run=<id>@raw&run=<id>@draft`
-	puts a run's transcript next to its draft on one timeline. `&stage=` is the stage of the page
-	and of every bare id; `&t=` opens the replay at a moment: `m:ss` as the timeline shows it,
-	seconds, or `end`; `&speed=` is the rate it opens at and `&play` starts it there. The address
-	is the whole state, so a view is a link, and a page that embeds the replay needs no script of
-	its own to drive it.
-
-	Only `pnpm replay` has stages other than published: its server reads any of them, and a switch
-	changes the stage in place, keeping the moment. The built site holds the published files alone
-	and a static host ignores a query, so there the page never sends one, and it refuses a ref at
-	another stage rather than show the published file under that stage's name.
+	The route. `?run=<id>&run=<id>` compares those runs; without one, every task with its results.
+	`&t=` opens the replay at a moment: `m:ss` as the timeline shows it, seconds, or `end`;
+	`&speed=` is the rate it opens at and `&play` starts it there. The address is the whole state,
+	so a view is a link, and a page that embeds the replay needs no script of its own to drive it.
 -->
 <script lang="ts">
 	import Compare from "./Compare.svelte";
 	import Home from "./Home.svelte";
-	import Stages from "./Stages.svelte";
-	import type { RunWithSession, Stage, TaskTrials } from "./run.ts";
-
-	const DEV = import.meta.env.DEV;
-
-	let params = $state(new URLSearchParams(location.search));
-	const stage = $derived((DEV ? (params.get("stage") ?? "raw") : "published") as Stage);
-	const refs = $derived(
-		params.getAll("run").map((ref) => {
-			const [id, at = stage] = ref.split("@");
-			return { id, stage: at as Stage };
-		})
-	);
+	import type { RunWithSession, TaskTrials } from "./run.ts";
 
 	/** Where the replay opens, how fast, and whether it is already running; from then on the
 	 *  timeline owns all three. */
 	const opened = new URLSearchParams(location.search);
+	const ids = opened.getAll("run");
 	const start = opened.get("t") ?? "0";
 	let t = $state(
 		start === "end"
@@ -41,33 +22,17 @@
 	const speed = Number(opened.get("speed")) || undefined;
 	const autoplay = opened.has("play");
 
-	/** Changes the address in place: no reload, and the view follows. */
-	function go(changes: Record<string, string>) {
-		const next = new URLSearchParams(params);
-		for (const [key, value] of Object.entries(changes)) next.set(key, value);
-		history.replaceState(null, "", `?${next}`);
-		params = next;
-	}
-
-	async function get(path: string, at: Stage) {
-		if (!DEV && at !== "published")
-			throw new Error(`"${path}@${at}" is not on the public site: only published runs are.`);
-		const r = await fetch(DEV ? `data/${path}.json?stage=${at}` : `data/${path}.json`);
+	async function get(path: string) {
+		const r = await fetch(`data/${path}.json`);
 		if (!r.ok) throw new Error(await r.text());
 		return r.json();
 	}
 
-	const tasks = $derived(get("tasks", stage) as Promise<TaskTrials[]>);
-	const runs = $derived(
-		Promise.all(
-			refs.map(async (ref) => ({ ...((await get(ref.id, ref.stage)) as RunWithSession), stage: ref.stage }))
-		)
-	);
+	const tasks: Promise<TaskTrials[]> = get("tasks");
+	const runs: Promise<RunWithSession[]> = Promise.all(ids.map(get));
 </script>
 
-{#if DEV}<Stages {stage} pick={(s) => go({ stage: s })} />{/if}
-
-{#if refs.length}
+{#if ids.length}
 	{#await Promise.all([tasks, runs]) then [tasks, runs]}
 		<Compare
 			{runs}
@@ -81,7 +46,7 @@
 	{/await}
 {:else}
 	{#await tasks then tasks}
-		<Home {tasks} stage={DEV ? stage : undefined} />
+		<Home {tasks} />
 	{:catch error}
 		<p>{error.message}</p>
 	{/await}

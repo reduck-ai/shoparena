@@ -2,12 +2,11 @@
  * What a benchmark task is: a prompt, and what runs it: a runner. A run is judged by a reviewer
  * reading its session (`set_verdict` in mcp.ts), never by code.
  *
- * Task files live in `tasks/` (`tasks/private/` is git-ignored, for tasks that carry personal
- * data), each a JSON list of tasks.
+ * Task files live in `tasks/`, each a JSON list of tasks.
  */
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { join, sep } from "node:path";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import type { Session } from "./session.ts";
 
@@ -35,19 +34,13 @@ export type Task = {
 	pinned?: boolean;
 };
 
-/** Every task in `tasks/`. A private one is under `tasks/private/`: git-ignored, and never
- *  published with its runs. Read from disk on each call, so a long-lived process (the
- *  `pnpm replay` server) serves what is there. */
-export function tasks(): (Task & { private: boolean })[] {
+/** Every task in `tasks/`. Read from disk on each call, so a long-lived process (the
+ *  `pnpm serve` server) serves what is there. */
+export function tasks(): Task[] {
 	const dir = join(import.meta.dirname, "tasks");
 	return readdirSync(dir, { recursive: true, encoding: "utf8" })
 		.filter((f) => f.endsWith(".json"))
-		.flatMap((f) =>
-			(JSON.parse(readFileSync(join(dir, f), "utf8")) as Task[]).map((t) => ({
-				...t,
-				private: f.startsWith(`private${sep}`)
-			}))
-		);
+		.flatMap((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as Task[]);
 }
 
 /** Run a saved Reduck script on the paired browser, through the Reduck CLI, and return its

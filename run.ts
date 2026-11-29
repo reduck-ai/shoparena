@@ -6,8 +6,8 @@
  *   pnpm bench --task t1 --arm muse,shopduck --timeout 10   # minutes per run, default 15
  *
  * An arm is a runner under its name (`runners/`): given the prompt, it returns the conversation.
- * One call writes into `runs/<time>/`. The replay page compares the newest run of each arm on the
- * same prompt, whichever call ran it.
+ * One call writes into `runs/<time>/`, which is published as it is once committed to `main`. The
+ * replay page compares the newest run of each arm on the same prompt, whichever call ran it.
  *
  * A run leaves `runs/<time>/<task>.<arm>/session.json`, its conversation, and one row in
  * `runs/<time>/results.jsonl`, with the prompt it got. Its time is the conversation's own, from the
@@ -74,7 +74,6 @@ async function run(task: Task, arm: string) {
 		wallMs: session?.durationMs ?? Date.now() - start,
 		// Null when the agent shows no cost: unknown, not free.
 		costUsd: session?.cost?.usd ?? null,
-		session: session && join(dir, "session.json"),
 		answer: session?.answer ?? ""
 	};
 	const faulty = fault(row, session?.steps ?? []);
@@ -84,8 +83,7 @@ async function run(task: Task, arm: string) {
 		// A run set aside before, under the same name, keeps its folder: this one gets the time.
 		const to = existsSync(join(aside, name)) ? `${name}-${Date.now()}` : name;
 		renameSync(dir, join(aside, to));
-		const moved = { ...row, fault: faulty, session: row.session && join(aside, to, "session.json") };
-		appendFileSync(join(aside, "results.jsonl"), JSON.stringify(moved) + "\n");
+		appendFileSync(join(aside, "results.jsonl"), JSON.stringify({ ...row, fault: faulty }) + "\n");
 		console.log(`${name.padEnd(28)} FAULTY ${faulty}: kept in runs/_faulty/${basename(out)}`);
 		return;
 	}

@@ -1,29 +1,23 @@
 /**
  * What the replay page reads, under `data/`: `tasks.json`, every task that has runs with its
  * trials, and `<folder>/<task>.<arm>.json`, one run with its session. Each file is exactly a type
- * of `replay/run.ts`, so nothing the page does not show leaves this machine.
+ * of `replay/run.ts`.
  *
- * A run is read at a stage (`list`, `load`): raw from `runs/` and its transcript, draft from
- * `exports/`, published from `replay/public/data/`. `pnpm replay` serves any stage live
- * (vite.config.ts), the MCP reads any stage (mcp.ts), and the site is built from the published
- * files alone. `pnpm export` drafts a run and `--approve` publishes it (export.ts).
+ * Both are read from `runs/`, the one store of results: `pnpm serve` serves them live and
+ * `pnpm build` writes them into the site (vite.config.ts), so the site is the `runs/` of `main`.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Run, RunWithSession, Stage, TaskTrials } from "./replay/run.ts";
+import type { Run, RunWithSession, TaskTrials } from "./replay/run.ts";
 import type { Session } from "./session.ts";
 import type { Task } from "./task.ts";
 
 const RUNS = join(import.meta.dirname, "runs");
-/** A run's export while it is reviewed and redacted (git-ignored), then, once approved, where the
- *  site is built from. `<id>.json` in both. */
-export const DRAFTS = join(import.meta.dirname, "exports");
-export const PUBLISHED = join(import.meta.dirname, "replay/public/data");
 
 /** A run as recorded, with where its transcript is: what the transcript says is read from it. */
 export type Recorded = Omit<Run, "context"> & { transcript: string };
 
-/** Every recorded run that still has its conversation. A run's id is its folder under `runs/`,
+/** Every recorded run that has its conversation. A run's id is its folder under `runs/`,
  *  `<folder>/<task>.<arm>`, where run.ts writes its `session.json`. */
 export function runs(): Recorded[] {
 	if (!existsSync(RUNS)) return [];
@@ -34,7 +28,6 @@ export function runs(): Recorded[] {
 			.split("\n")
 			.filter(Boolean)
 			.map((line) => JSON.parse(line))
-			.filter((row) => row.session && existsSync(row.session))
 			.map((row) => ({
 				id: `${folder}/${row.task}.${row.arm}`,
 				task: row.task,
@@ -45,33 +38,19 @@ export function runs(): Recorded[] {
 				wallMs: row.wallMs,
 				costUsd: row.costUsd,
 				answer: row.answer,
-				transcript: row.session
-			}));
+				transcript: join(RUNS, folder, `${row.task}.${row.arm}`, "session.json")
+			}))
+			.filter((r) => existsSync(r.transcript));
 	});
 }
 
-/** Where a run's file is at a stage that has files. */
-export const stageFile = (id: string, stage: Exclude<Stage, "raw">) =>
-	join(stage === "draft" ? DRAFTS : PUBLISHED, `${id}.json`);
+/** Every run, without its session. */
+export const list = (): Run[] => runs().map((r) => withoutSession(withSession(r)));
 
-/** Every run at a stage, without its session. */
-export function list(stage: Stage): Run[] {
-	if (stage === "raw") return runs().map((r) => withoutSession(withSession(r)));
-	const dir = stage === "draft" ? DRAFTS : PUBLISHED;
-	if (!existsSync(dir)) return [];
-	return readdirSync(dir, { recursive: true, encoding: "utf8" })
-		.filter((f) => f.endsWith(".json") && f !== "tasks.json")
-		.map((f) => withoutSession(JSON.parse(readFileSync(join(dir, f), "utf8"))));
-}
-
-/** One run at a stage, whole; null when it has not reached that stage. */
-export function load(id: string, stage: Stage): RunWithSession | null {
-	if (stage === "raw") {
-		const run = runs().find((r) => r.id === id);
-		return run ? withSession(run) : null;
-	}
-	const path = stageFile(id, stage);
-	return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
+/** One run, whole; null when there is none. */
+export function load(id: string): RunWithSession | null {
+	const run = runs().find((r) => r.id === id);
+	return run ? withSession(run) : null;
 }
 
 const withoutSession = ({ session: _, ...run }: RunWithSession): Run => run;

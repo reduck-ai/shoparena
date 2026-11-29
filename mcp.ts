@@ -1,8 +1,6 @@
 /**
- * HTTP MCP server over the bench runs, so an agent can review them: list them, read one whole at
- * each stage (as recorded, its draft export, its published file) or several to a file, set its
- * verdict, draft it and redact the draft (export.ts says why). It also reads any Claude Code session (`session.ts`).
- * Approving a draft is a person's yes, so it stays `pnpm export --approve`.
+ * HTTP MCP server over the bench runs, so an agent can review them: list them, read one whole or
+ * several to a file, and set its verdict. It also reads any Claude Code session (`session.ts`).
  *
  *   pnpm mcp        # serves http://127.0.0.1:7802/mcp, and starts again when a file it imports changes
  *   claude mcp add --transport http shopping-arena http://127.0.0.1:7802/mcp
@@ -13,14 +11,11 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import { execFile } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { promisify } from "node:util";
-import { load, readSession, runs, stageFile } from "./data.ts";
+import { readSession, runs } from "./data.ts";
 import { listSessions, parseSession, projectDir, type Step } from "./session.ts";
-import { tasks } from "./task.ts";
 
 const PORT = Number(process.env.ARENA_MCP_PORT ?? 7802);
 const json = (value: unknown) => ({
@@ -37,12 +32,6 @@ const id = z
 	.describe(
 		"Session id (the .jsonl file name), an absolute path to a .jsonl transcript, or a bench run id `<folder>/<task>.<arm>` from list_runs."
 	);
-const stage = z
-	.enum(["raw", "draft", "published"])
-	.default("raw")
-	.describe(
-		"For a bench run id. raw: its transcript, never edited. draft: its export under review (export_run, redact_export). published: the approved file the site shows, never edited."
-	);
 const RESULT_CHARS = 500;
 /** What one full read may hold, in tokens, under the 25,000 a client accepts from a tool: about 4
  *  characters of text per token, and about 2,500 tokens per screenshot (a full read of 10 at
@@ -50,15 +39,8 @@ const RESULT_CHARS = 500;
 const BUDGET = 20_000;
 const IMAGE_TOKENS = 2_500;
 
-/** A session to read: parsed from its transcript, or a run's export, whose session and run
- *  fields are laid flat so both read the same. */
-function open(id: string, dir: string, at: z.infer<typeof stage>): { id: string; steps: Step[] } {
-	if (at !== "raw") {
-		const found = load(id, at);
-		if (!found) throw new Error(`no ${at} for ${id}`);
-		const { session, ...run } = found;
-		return { ...run, ...session };
-	}
+/** A session to read: a bench run's, or any Claude Code session's. */
+function open(id: string, dir: string): { id: string; steps: Step[] } {
 	const run = runs().find((r) => r.id === id);
 	if (run) return readSession(run.transcript);
 	return parseSession(id.startsWith("/") ? id : join(projectDir(dir), `${id}.jsonl`));
@@ -96,39 +78,25 @@ function build() {
 		"list_runs",
 		{
 			description:
-				"Every bench run that has its transcript, newest first: its id (`<folder>/<task>.<arm>`), task, arm, verdict, its task's visibility (public: can be exported; private: under tasks/private/, never exported; gone: no task file has that id any more), and its stage: raw, draft (exported, under review) or published.",
+				"Every bench run that has its transcript, newest first: its id (`<folder>/<task>.<arm>`), task, arm and verdict.",
 			inputSchema: {}
 		},
-		async () => {
-			const known = new Map(tasks().map((t) => [t.id, t.private ? "private" : "public"]));
-			return json(
+		async () =>
+			json(
 				runs()
 					.sort((a, b) => (a.id < b.id ? 1 : -1))
-					.map((r) => ({
-						id: r.id,
-						task: r.task,
-						arm: r.arm,
-						verdict: r.verdict,
-						visibility: known.get(r.task) ?? "gone",
-						stage: existsSync(stageFile(r.id, "published"))
-							? "published"
-							: existsSync(stageFile(r.id, "draft"))
-								? "draft"
-								: "raw"
-					}))
-			);
-		}
+					.map(({ id, task, arm, verdict }) => ({ id, task, arm, verdict }))
+			)
 	);
 
 	server.registerTool(
 		"read_session",
 		{
 			description:
-				"Parse one Claude Code session: ask, final answer, duration, models, turns, tokens, the cost Claude Code recorded (total and per model, side models included; null when the transcript records none, as for a subagent's), then every step in order — what the assistant said, and each tool call whole (input, error, its full result, when it started and ended) followed by the images it returned (screenshots). For a bench run, `stage` reads its draft or published export instead: exactly what goes public. A full read returns the steps from `from` that fit in one answer, and ends with the index to pass as `from` to read the rest: call it again until it says the session is read. full: false gives an outline instead: each result cut to its first 500 characters and images counted, not shown.",
+				"Parse one Claude Code session: ask, final answer, duration, models, turns, tokens, the cost Claude Code recorded (total and per model, side models included; null when the transcript records none, as for a subagent's), then every step in order — what the assistant said, and each tool call whole (input, error, its full result, when it started and ended) followed by the images it returned (screenshots). A full read returns the steps from `from` that fit in one answer, and ends with the index to pass as `from` to read the rest: call it again until it says the session is read. full: false gives an outline instead: each result cut to its first 500 characters and images counted, not shown.",
 			inputSchema: {
 				id,
 				cwd,
-				stage,
 				full: z
 					.boolean()
 					.default(true)
@@ -136,8 +104,8 @@ function build() {
 				from: z.number().int().min(0).default(0).describe("For a full read: the first step to return.")
 			}
 		},
-		async ({ id, cwd: dir = process.cwd(), stage: at, full, from }) => {
-			const s = open(id, dir, at);
+		async ({ id, cwd: dir = process.cwd(), full, from }) => {
+			const s = open(id, dir);
 			if (full) {
 				const { steps, ...rest } = s;
 				const head = JSON.stringify(rest, null, 2);
@@ -187,12 +155,11 @@ function build() {
 				index: z
 					.union([z.number().int().min(0), z.array(z.number().int().min(0)).min(1)])
 					.describe("A step's index, or a list of them, from read_session."),
-				cwd,
-				stage
+				cwd
 			}
 		},
-		async ({ id, index, cwd: dir = process.cwd(), stage: at }) => {
-			const s = open(id, dir, at);
+		async ({ id, index, cwd: dir = process.cwd() }) => {
+			const s = open(id, dir);
 			return { content: [index].flat().flatMap((i) => inFull(s, i)) };
 		}
 	);
@@ -210,7 +177,7 @@ function build() {
 		},
 		async ({ ids, path, cwd: dir = process.cwd() }) => {
 			const text = ids.map((i) => {
-				const s = open(i, dir, "raw");
+				const s = open(i, dir);
 				const { steps, ...rest } = s;
 				const lines = steps.map((_, n) =>
 					inFull(s, n).map((c) => (c.type === "text" ? c.text : `[${c.mimeType} omitted]`)).join("\n")
@@ -223,57 +190,10 @@ function build() {
 	);
 
 	server.registerTool(
-		"export_run",
-		{
-			description:
-				"Draft bench runs for the public site (`pnpm export`): scrubbed, screenshots dropped, written to exports/ for review. Reports what deny.txt still finds in each, by line number. Read a draft with read_session stage: \"draft\".",
-			inputSchema: { ids: z.array(z.string()).min(1).describe("Run ids from list_runs.") }
-		},
-		async ({ ids }) => {
-			const { stdout, stderr } = await promisify(execFile)(
-				"node",
-				[join(import.meta.dirname, "export.ts"), ...ids],
-				{ cwd: import.meta.dirname }
-			);
-			return { content: [{ type: "text" as const, text: `${stdout}${stderr}` }] };
-		}
-	);
-
-	server.registerTool(
-		"redact_export",
-		{
-			description:
-				"Replace every occurrence of a string in a run's draft, in every text it holds (answer, steps, results), and return how many were replaced. Only a draft: a transcript and a published file are never edited. Read the draft again to confirm.",
-			inputSchema: {
-				id: z.string().describe("A run id whose stage is draft."),
-				find: z.string().min(1).describe("The exact text, as read_session shows it."),
-				replace: z.string().default("…")
-			}
-		},
-		async ({ id, find, replace }) => {
-			const path = stageFile(id, "draft");
-			if (!existsSync(path)) throw new Error(`no draft for ${id}: export_run it first`);
-			let count = 0;
-			const walk = (v: unknown): unknown => {
-				if (typeof v === "string") {
-					count += v.split(find).length - 1;
-					return v.replaceAll(find, replace);
-				}
-				if (Array.isArray(v)) return v.map(walk);
-				if (v && typeof v === "object")
-					return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
-				return v;
-			};
-			writeFileSync(path, JSON.stringify(walk(JSON.parse(readFileSync(path, "utf8")))));
-			return json({ id, replaced: count });
-		}
-	);
-
-	server.registerTool(
 		"set_verdict",
 		{
 			description:
-				"Record the verdict of a bench run, in its row of results.jsonl: whether it passed and why. It replaces the verdict the run had. Read the whole run first (read_session).",
+				"Record the verdict of a bench run, in its row of results.jsonl: whether it passed and why. It replaces the verdict the run had. Read the whole run first (read_session). A committed run is public: its verdict goes live with the next push.",
 			inputSchema: {
 				id: z.string().describe("A run id from list_runs."),
 				pass: z.boolean(),

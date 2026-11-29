@@ -1,4 +1,4 @@
-/** What the page reads, and all that is published of a run (see data.ts). */
+/** What the page reads of a run (see data.ts). */
 import type { Task, Verdict } from "../task.ts";
 import type { Chat } from "./chat/chat.ts";
 
@@ -21,10 +21,6 @@ export type Run = {
 };
 
 export type RunWithSession = Run & { session: Chat & { models: string[] } };
-
-/** Where a run is on its way to the site: its transcript as recorded, its scrubbed draft under
- *  review, or the approved file the site shows. The same shape at every stage (data.ts). */
-export type Stage = "raw" | "draft" | "published";
 
 /** The newest run of each arm on one prompt of a task: what the page compares. Its id is the
  *  folder of its newest run. */

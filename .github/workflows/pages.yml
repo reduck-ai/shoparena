@@ -1,5 +1,4 @@
-# The replay site on GitHub Pages: the page, built with the committed runs of
-# replay/public/data/ (written by `pnpm export`, which only this machine can run).
+# The replay site on GitHub Pages: the page, built with the runs committed in runs/.
 name: Pages
 
 on:
@@ -24,6 +23,8 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          lfs: true
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:

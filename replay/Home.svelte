@@ -3,7 +3,6 @@
 	runner, its newest run on that prompt. A cell shows the run's grade and time, and the row's
 	winner has the medal; a column head counts its wins. A click on a row opens it in place: each
 	run's cost, best price, calls and reason, then the prompt and "Replay", the runs side by side.
-	Given a `stage` (under `pnpm replay`), the rows are those of that stage and "Replay" stays in it.
 -->
 <script lang="ts">
 	import { faMedal, faPlay } from "@fortawesome/free-solid-svg-icons";
@@ -18,12 +17,11 @@
 		outcome,
 		usd,
 		verdictLabel,
-		type Stage,
 		type TaskTrials,
 		type Trial
 	} from "./run.ts";
 
-	let { tasks, stage }: { tasks: TaskTrials[]; stage?: Stage } = $props();
+	let { tasks }: { tasks: TaskTrials[] } = $props();
 
 	const rows = $derived(
 		tasks.map((task) => {
@@ -39,7 +37,7 @@
 	const toggle = (id: string) => (open.has(id) ? open.delete(id) : open.add(id));
 
 	const replay = (trial: Trial) =>
-		`?${trial.runs.map((r) => `run=${encodeURIComponent(r.id)}`).join("&")}${stage ? `&stage=${stage}` : ""}&t=end`;
+		`?${trial.runs.map((r) => `run=${encodeURIComponent(r.id)}`).join("&")}&t=end`;
 </script>
 
 <main>
