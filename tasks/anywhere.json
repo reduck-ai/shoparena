@@ -1,0 +1,32 @@
+[
+	{
+		"id": "laptop-us",
+		"name": "A laptop for college, US",
+		"prompt": "A light Windows laptop for my son starting college, for essays and Zoom, under $700. We're in the US."
+	},
+	{
+		"id": "laptop-de",
+		"name": "A laptop for college, Germany",
+		"prompt": "Ein leichter Windows-Laptop für meinen Sohn zum Studienbeginn, für Hausarbeiten und Zoom, bis 700 €. Wir wohnen in Deutschland."
+	},
+	{
+		"id": "airpods-us",
+		"name": "AirPods Pro 3, US",
+		"prompt": "I want AirPods Pro 3, new, where should I get them? I'm in the US."
+	},
+	{
+		"id": "airpods-de",
+		"name": "AirPods Pro 3, Germany",
+		"prompt": "Ich will AirPods Pro 3, neu. Wo kaufe ich sie am besten? Ich wohne in Deutschland."
+	},
+	{
+		"id": "yeti-us",
+		"name": "A YETI tumbler for the commute, US",
+		"prompt": "A YETI tumbler to keep my coffee hot on the drive to work, any size or color. I'm in the US."
+	},
+	{
+		"id": "yeti-de",
+		"name": "A YETI tumbler for the commute, Germany",
+		"prompt": "Ein YETI-Becher, der meinen Kaffee auf dem Weg zur Arbeit heiß hält, Größe und Farbe egal. Ich wohne in Deutschland."
+	}
+]

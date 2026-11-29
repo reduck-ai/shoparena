@@ -1,0 +1,67 @@
+[
+	{
+		"id": "store-amazon",
+		"name": "A USB-C cable on Amazon",
+		"prompt": "I have Prime in the US, find me a good USB-C cable for my MacBook charger."
+	},
+	{
+		"id": "store-walmart",
+		"name": "Headphones at Walmart",
+		"prompt": "Wireless over-ear headphones under $50 at Walmart, I'll pick them up in store in Austin, TX 78701."
+	},
+	{
+		"id": "store-bestbuy",
+		"name": "Headphones at Best Buy",
+		"prompt": "Noise cancelling over-ear headphones at Best Buy, I have rewards points to use."
+	},
+	{
+		"id": "store-target",
+		"name": "A coffee maker at Target",
+		"prompt": "A simple drip coffee maker at Target, under $60."
+	},
+	{
+		"id": "store-lowes",
+		"name": "A drill at Lowe's",
+		"prompt": "Cordless drill for small jobs around the house, my Lowe's is in Austin, TX 78701."
+	},
+	{
+		"id": "store-etsy",
+		"name": "A mug on Etsy",
+		"prompt": "A handmade ceramic mug on Etsy as a gift, under $35, shipped in the US."
+	},
+	{
+		"id": "store-nike",
+		"name": "Running shoes on Nike",
+		"prompt": "Running shoes on Nike US for my first half marathon, men's 10, color doesn't matter."
+	},
+	{
+		"id": "store-ebay",
+		"name": "A used Switch on eBay",
+		"prompt": "A used Nintendo Switch on eBay US under $200, Buy It Now only."
+	},
+	{
+		"id": "store-homedepot",
+		"name": "A leaf blower at Home Depot",
+		"prompt": "A cordless leaf blower at Home Depot, I already have DeWalt 20V batteries."
+	},
+	{
+		"id": "store-qvc",
+		"name": "A vacuum on QVC",
+		"prompt": "A cordless vacuum on QVC, I like paying with Easy Pay."
+	},
+	{
+		"id": "store-hm",
+		"name": "A sweater at H&M",
+		"prompt": "A wool sweater for women at H&M US, size M."
+	},
+	{
+		"id": "store-fnac",
+		"name": "Un casque à la Fnac",
+		"prompt": "Un casque Bluetooth à moins de 100 € à la Fnac, j'ai la carte adhérent."
+	},
+	{
+		"id": "store-leroymerlin",
+		"name": "Des rideaux chez Leroy Merlin",
+		"prompt": "Des rideaux occultants pour le salon chez Leroy Merlin, mon magasin est à Lyon."
+	}
+]

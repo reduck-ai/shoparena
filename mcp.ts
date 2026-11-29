@@ -100,7 +100,7 @@ function build() {
 			inputSchema: {}
 		},
 		async () => {
-			const known = new Map((await tasks()).map((t) => [t.id, t.private ? "private" : "public"]));
+			const known = new Map(tasks().map((t) => [t.id, t.private ? "private" : "public"]));
 			return json(
 				runs()
 					.sort((a, b) => (a.id < b.id ? 1 : -1))
@@ -273,14 +273,28 @@ function build() {
 		"set_verdict",
 		{
 			description:
-				"Record a reviewer's verdict on a bench run, in its row of results.jsonl: whether it passed and why. It replaces the verdict the run had. Read the whole run first (read_session).",
+				"Record the verdict of a bench run, in its row of results.jsonl: whether it passed and why. It replaces the verdict the run had. Read the whole run first (read_session).",
 			inputSchema: {
 				id: z.string().describe("A run id from list_runs."),
 				pass: z.boolean(),
-				detail: z.string().min(1).describe("Why, in one or two sentences a reader of the results can check.")
+				detail: z.string().min(1).describe("Why, in one or two sentences a reader of the results can check."),
+				products: z
+					.array(z.object({ url: z.string(), price: z.number().nullable(), ok: z.boolean(), note: z.string().optional() }))
+					.optional()
+					.describe(
+						"Every product the answer gives, read live from its store (`<host>/get-product`). ok: it exists, is in stock, fits the ask and costs what the answer said. price: the live price. note: why not ok. The run passes only when it gives products and every one is ok."
+					),
+				wasted: z
+					.number()
+					.int()
+					.min(0)
+					.optional()
+					.describe("Calls that brought no new information: a repeat, a dead end, a search off the ask.")
 			}
 		},
-		async ({ id, pass, detail }) => {
+		async ({ id, pass, detail, products, wasted }) => {
+			if (products && pass !== (products.length > 0 && products.every((p) => p.ok)))
+				throw new Error("a run passes only when it gives products and every one is ok");
 			const [folder] = id.split("/");
 			const file = join(import.meta.dirname, "runs", folder, "results.jsonl");
 			if (!existsSync(file)) throw new Error(`no run ${id}`);
@@ -290,7 +304,7 @@ function build() {
 				.map((line) => JSON.parse(line));
 			const row = rows.find((r) => `${folder}/${r.task}.${r.arm}` === id && !r.skipped);
 			if (!row) throw new Error(`no run ${id}`);
-			row.verdict = { pass, detail, by: "person" };
+			row.verdict = { pass, detail, products, wasted };
 			writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
 			return json({ id, verdict: row.verdict });
 		}

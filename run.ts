@@ -1,6 +1,6 @@
 /**
- * Run each task in `tasks/` once per arm, one run at a time, and record its conversation and its
- * verdict.
+ * Run each task in `tasks/` once per arm, each runner file in a lane of its own, and record its
+ * conversation.
  *
  *   pnpm bench                                        # every task, every arm
  *   pnpm bench --task t1 --arm muse,shopduck --timeout 10   # minutes per run, default 15
@@ -11,8 +11,8 @@
  *
  * A run leaves `runs/<time>/<task>.<arm>/session.json`, its conversation, and one row in
  * `runs/<time>/results.jsonl`, with the prompt it got. Its time is the conversation's own, from the
- * ask to the last message, so what a runner spends to reach its agent is not counted. The task's
- * check (see task.ts) judges the run from that conversation. A run that did not go end to end
+ * ask to the last message, so what a runner spends to reach its agent is not counted. A reviewer
+ * gives its verdict later (`set_verdict` in mcp.ts). A run that did not go end to end
  * (faults.ts) is kept under `runs/_faulty/`, where the page does not read it.
  */
 import { appendFileSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
@@ -23,9 +23,10 @@ import claude from "./runners/claude.ts";
 import muse from "./runners/muse.ts";
 import shopduck from "./runners/shopduck.ts";
 import type { Session } from "./session.ts";
-import { tasks, type Runner, type Task, type Verdict } from "./task.ts";
+import { tasks, type Runner, type Task } from "./task.ts";
 
-const runners: Record<string, Runner> = { ...claude, ...muse, ...shopduck };
+const families = [claude, muse, shopduck];
+const runners: Record<string, Runner> = Object.assign({}, ...families);
 
 const { values: flags } = parseArgs({
 	options: {
@@ -64,24 +65,17 @@ async function run(task: Task, arm: string) {
 			: `crash: ${e instanceof Error ? e.message : String(e)}`;
 	}
 	if (session) writeFileSync(join(dir, "session.json"), JSON.stringify(session));
-	const answer = session?.answer ?? "";
-	let verdict: Verdict | null = null;
-	try {
-		verdict = (await task.check?.({ answer, session })) ?? null;
-	} catch (e) {
-		verdict = { pass: false, detail: `check crashed: ${e instanceof Error ? e.message : String(e)}` };
-	}
 	const row = {
 		task: task.id,
 		arm,
 		prompt: task.prompt,
-		verdict,
+		verdict: null,
 		outcome,
 		wallMs: session?.durationMs ?? Date.now() - start,
 		// Null when the agent shows no cost: unknown, not free.
 		costUsd: session?.cost?.usd ?? null,
 		session: session && join(dir, "session.json"),
-		answer
+		answer: session?.answer ?? ""
 	};
 	const faulty = fault(row, session?.steps ?? []);
 	if (faulty) {
@@ -96,26 +90,18 @@ async function run(task: Task, arm: string) {
 		return;
 	}
 	appendFileSync(join(out, "results.jsonl"), JSON.stringify(row) + "\n");
-	const judged = verdict ? `${verdict.pass ? "pass" : "FAIL"} ${verdict.detail ?? ""}` : "unchecked";
 	console.log(
-		`${name.padEnd(28)} ${judged}  ${(row.wallMs / 1000).toFixed(0)}s  ` +
+		`${name.padEnd(28)} ${(row.wallMs / 1000).toFixed(0)}s  ` +
 			`${row.costUsd === null ? "$–" : `$${row.costUsd.toFixed(2)}`}  ${outcome}`
 	);
 }
 
-// `requires` before every run, not once per task: a run can change what the next one starts
-// from (a cart, a sign-in), and every arm must start from the same state.
-for (const task of (await tasks()).filter((t) => !onlyTasks || onlyTasks.has(t.id))) {
-	for (const arm of arms) {
-		const ready: Verdict = await Promise.resolve(task.requires?.() ?? { pass: true }).catch(
-			(e: unknown) => ({ pass: false, detail: e instanceof Error ? e.message : String(e) })
-		);
-		if (ready.pass) {
-			await run(task, arm);
-			continue;
-		}
-		appendFileSync(join(out, "results.jsonl"), JSON.stringify({ task: task.id, arm, skipped: ready.detail }) + "\n");
-		console.log(`${`${task.id}.${arm}`.padEnd(28)} SKIP  ${ready.detail ?? ""}`);
-	}
-}
+// One lane per runner file, all at once: the runners of a file share what they drive (the Claude
+// arms, the paired Chrome), so they take turns, and no file waits on another.
+const todo = tasks().filter((t) => !onlyTasks || onlyTasks.has(t.id));
+await Promise.all(
+	families.map(async (family) => {
+		for (const task of todo) for (const arm of arms) if (arm in family) await run(task, arm);
+	})
+);
 console.log(`results: ${join(out, "results.jsonl")}`);

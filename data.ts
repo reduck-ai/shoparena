@@ -11,7 +11,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Run, RunWithSession, Stage, TaskTrials } from "./replay/run.ts";
-import { audit, offTool, OWN, type Arm } from "./audit.ts";
 import type { Session } from "./session.ts";
 import type { Task } from "./task.ts";
 
@@ -106,11 +105,10 @@ export const readSession = (transcript: string): Session => JSON.parse(readFileS
 
 export function withSession({ transcript, ...run }: Recorded): RunWithSession {
 	const { ask, start, durationMs, steps, models, context } = readSession(transcript);
-	const offtool = run.arm in OWN ? offTool(run.arm as Arm, audit(run.arm as Arm, steps)) : null;
 	return {
 		...run,
 		context: context.end,
-		...(offtool ? { offTool: offtool } : {}),
+		calls: steps.filter((s) => s.kind === "tool").length,
 		session: { ask, start, durationMs, steps, models }
 	};
 }

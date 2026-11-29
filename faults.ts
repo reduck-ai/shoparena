@@ -1,12 +1,11 @@
 /**
  * Whether a run went end to end in the conditions the benchmark measures, read from its row and
  * its conversation. A run that did not (it ended early, its browser or the extension's connection
- * stopped answering, it waited on a permission prompt, it moved to Reduck's managed browsers, or
- * its check could not run) measures the setup, not the tool: the runner keeps it under
+ * stopped answering, it waited on a permission prompt, or it moved to Reduck's managed browsers)
+ * measures the setup, not the tool: the runner keeps it under
  * `runs/_faulty/`, where the page does not read it. A run that went end to end with a wrong answer is no
- * fault: it is the result. Nor is a script waiting in the device's queue behind the run's own
- * scripts: a device runs a few at once (its concurrency budget), and the batch runs one run at a
- * time, so no other run is in it.
+ * fault: it is the result. Nor is a script waiting in the device's queue: a device runs a few at
+ * once (its concurrency budget), and the only other lane on it is Muse's, whose reads are short.
  */
 import type { Step } from "./session.ts";
 
@@ -17,12 +16,8 @@ const DEAD_BROWSER =
  *  is a person's, not the tool's. */
 const PERMISSION_WAIT = /permission prompt before it timed out/i;
 
-export function fault(
-	row: { arm: string; outcome: string; verdict: { detail?: string } | null },
-	steps: Step[]
-): string | null {
+export function fault(row: { arm: string; outcome: string }, steps: Step[]): string | null {
 	if (row.outcome !== "success") return `the run ended with: ${row.outcome}`;
-	if (row.verdict?.detail?.startsWith("check crashed")) return "its check could not run";
 	for (const step of steps) {
 		if (step.kind !== "tool") continue;
 		if (DEAD_BROWSER.test(step.result ?? "")) return `the browser stopped answering (${step.tool})`;

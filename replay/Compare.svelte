@@ -23,7 +23,7 @@
 	import Timeline, { clock } from "./chat/Timeline.svelte";
 	import {
 		ARM_NAMES,
-		grader,
+		found,
 		kTokens,
 		modelName,
 		verdictLabel,
@@ -79,7 +79,7 @@
 		runs.map((r) => (ref(r) === collapsed ? "44px" : "minmax(0, 1fr)")).join(" ")
 	);
 
-	const result = $derived(runs.length === 2 ? outcome(runs) : null);
+	const result = $derived(runs.length > 1 ? outcome(runs) : null);
 	const marks = $derived(
 		runs.map((r) => ({ at: r.session.durationMs, label: ARM_NAMES[r.arm] }))
 	);
@@ -151,9 +151,10 @@
 								<div><b>{usd(run.costUsd)}</b>cost</div>
 								<div><b>{run.context ? kTokens(run.context) : "–"}</b>final context</div>
 							</div>
+							{#if found(run)}<div class="found">{found(run)}</div>{/if}
 							{#if run.verdict?.detail}
 								<button class="why" class:open={whole.has(ref(run))} onclick={() => whole.add(ref(run))}>
-									<span>Why, by {grader(run.verdict)}:</span>
+									<span>Why:</span>
 									{run.verdict.detail}
 								</button>
 							{/if}
@@ -429,6 +430,11 @@
 	}
 	.why span {
 		color: #7b7a74;
+	}
+	.found {
+		margin-top: 12px;
+		color: #3d3d3a;
+		font-size: 13px;
 	}
 	.metrics b {
 		display: block;

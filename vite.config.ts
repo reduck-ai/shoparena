@@ -30,7 +30,7 @@ const live: Plugin = {
 			const stage = (url.searchParams.get("stage") ?? "raw") as Stage;
 			if (!STAGES.includes(stage)) return send(res, 400, `no stage ${stage}`);
 			const path = decodeURIComponent(url.pathname.slice(1));
-			if (path === "tasks.json") return send(res, 200, index(list(stage), await tasks()));
+			if (path === "tasks.json") return send(res, 200, index(list(stage), tasks()));
 			const id = path.replace(/\.json$/, "");
 			const run = load(id, stage);
 			if (run) return send(res, 200, run);

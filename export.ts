@@ -67,7 +67,7 @@ const { values, positionals: ids } = parseArgs({
 	options: { approve: { type: "boolean", default: false } },
 	allowPositionals: true
 });
-const allTasks = await tasks();
+const allTasks = tasks();
 const taskOf = new Map(allTasks.map((t) => [t.id, t]));
 const write = (path: string, text: string) => {
 	mkdirSync(dirname(path), { recursive: true });

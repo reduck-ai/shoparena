@@ -14,42 +14,35 @@ Every run keeps its conversation, so any result can be checked against what the 
 
 ## Words
 
-- **Task**: a prompt, plus optional code: `requires` (what must hold before a run means anything) and `check` (the verdict).
+- **Task**: a prompt, in a JSON file of `tasks/`.
 - **Run**: one task on one arm. Its id is `<time>/<task>.<arm>`, `<time>` the `pnpm bench` call that ran it.
 - **Trial**: the newest run of each arm on one prompt of a task, whichever call ran it: what the page compares.
-- **Verdict**: `{ pass, detail, by }`, given by the task's `check`, a model it asks, or a person (`set_verdict`).
+- **Verdict**: `{ pass, detail, products, wasted }`, given by a reviewer who read the run (`set_verdict`): each product the answer gives, read live from its store, and the calls that brought nothing new. A run passes only when it gives products and every one is real, in stock, fits the ask and costs what it said. Of two that pass, the lower best price wins, then the faster.
 
 ## Your first eval
 
-1. Copy `tasks/anywhere.ts` to `tasks/<id>.ts`: a prompt and, when the answer can be checked by code, a `check`.
-2. If it needs a signed-in site, add a `requires` with `signedInAs`, the account read from an environment variable of yours.
-3. `pnpm bench --task <id> --arm shopduck,muse`: a run per arm.
-4. `pnpm replay`: read the runs, step by step. Review them over the MCP (below) if the task has no `check`.
-5. To share the results, publish them (below).
+1. Add a task to a JSON file of `tasks/`.
+2. `pnpm bench --task <id> --arm shopduck,muse`: a run per arm.
+3. `pnpm replay`: read the runs, step by step. Review them over the MCP (below) and set their verdicts.
+4. To share the results, publish them (below).
 
 Everything else is the tool: nothing to register, no runner flag.
 
 ## Tasks
 
-A task is a file in `tasks/` that default-exports a `Task` (or a list of them):
+A task file in `tasks/` is a JSON list of tasks (`Task` in `task.ts`):
 
-```ts
-{
-  id: "airpods-pro-3",
-  name: "AirPods Pro 3 at the best price",
-  prompt: "Where are AirPods Pro 3 cheapest right now?",
-  requires?: () => Verdict,   // checked before every run; the run is skipped if it fails
-  check?: (run) => Verdict,   // from the answer and the session
-}
+```json
+[{ "id": "airpods-us", "name": "AirPods Pro 3 at the best price, US", "prompt": "Where are AirPods Pro 3 cheapest in the US right now?" }]
 ```
 
-A prompt is what a shopper would type: the outcome they want in their own words, a store only when they have a reason for it. See `tasks/`. `task.ts` has the helpers: `signedInAs` (assert the exact account a site is signed in as), `all`, `reduck` (run a Reduck script from a check).
+A prompt is what a shopper would type: the outcome they want in their own words, a store only when they have a reason for it. See `tasks/`.
 
-A task in `tasks/` is public: its file is committed and its runs can go on the site. It names no account: the ones it needs come from the environment (`ARENA_X_HANDLE`, say, for a task that must be signed in to X). A task that carries personal data goes in `tasks/private/`, git-ignored, so each person keeps their own; its runs are never published. So does `tasks/private/deny.txt`, the strings of yours that must never be published, one per line: publishing does not run without it.
+A task in `tasks/` is public: its file is committed and its runs can go on the site. A task that carries personal data goes in `tasks/private/`, git-ignored, so each person keeps their own; its runs are never published. So does `tasks/private/deny.txt`, the strings of yours that must never be published, one per line: publishing does not run without it.
 
 ## Run
 
-Requirements: Node 22.18+, pnpm, and Chrome with the Reduck extension paired, which the `muse` and `reduck` arms and the `requires` checks drive: its sign-ins are the test fixture. The `reduck` and `chrome` arms also need [Claude Code](https://claude.com/claude-code), and `chrome` Claude in Chrome.
+Requirements: Node 22.18+, pnpm, and Chrome with the Reduck extension paired, which the `muse` and `reduck` arms drive: its sign-ins are the test fixture. The `reduck` and `chrome` arms also need [Claude Code](https://claude.com/claude-code), and `chrome` Claude in Chrome.
 
 ```sh
 pnpm install
@@ -59,11 +52,11 @@ pnpm bench --task airpods-pro-3 --arm shopduck,muse --timeout 10   # minutes per
 pnpm check                                                   # svelte-check: the .ts files and the app
 ```
 
-- `REDUCK_MCP_URL` points the `reduck` and `muse` arms and the `requires` checks at another Reduck MCP (default `https://mcp.reduck.ai`). `REDUCK_API_KEY`, when set, is used instead of the CLI's OAuth login, which lives one hour and is refreshed before each Claude Code run.
-- Runs are sequential: several arms drive the same Chrome.
-- A run leaves its conversation in `runs/<time>/<task>.<arm>/session.json`, the same shape whatever the runner (`Session` in `session.ts`), and one row in `runs/<time>/results.jsonl`: the prompt, verdict, outcome, time, cost, the conversation's path and the answer, or `skipped` with the reason.
+- `REDUCK_MCP_URL` points the `reduck` and `muse` arms at another Reduck MCP (default `https://mcp.reduck.ai`). `REDUCK_API_KEY`, when set, is used instead of the CLI's OAuth login, which lives one hour and is refreshed before each Claude Code run.
+- Each runner file is a lane, and the lanes run at once: Muse does not wait for ShopDuck. The runs of one file take turns, as the Claude arms drive the same Chrome.
+- A run leaves its conversation in `runs/<time>/<task>.<arm>/session.json`, the same shape whatever the runner (`Session` in `session.ts`), and one row in `runs/<time>/results.jsonl`: the prompt, verdict (null until reviewed), outcome, time, cost, the conversation's path and the answer.
 - A run that did not go end to end (a crash, a timeout, a browser that stopped answering: `faults.ts`) is kept under `runs/_faulty/`, out of the page: run it again.
-- Importing `run.ts` starts the benchmark. To try a task's `requires` or `check`, import the task file and call them.
+- Importing `run.ts` starts the benchmark.
 
 ## What a run is scored on
 
@@ -74,7 +67,7 @@ pnpm check                                                   # svelte-check: the
 
 ## Read, grade and replay
 
-- `pnpm replay` serves a page with one card per task: who did better in its latest trial, and by how much. Opening a trial replays its runs side by side on one timeline: the chat, the browser screenshots, and a result card when each run ends. Live, it shows every run on your machine at any stage: a switch at the top right moves the page between raw, draft and published in place, and `?run=<id>@raw&run=<id>@draft` puts one run's transcript next to its draft on one timeline. Built, it shows the published runs alone.
+- `pnpm replay` serves one table: a row per task on its newest prompt, a column per runner, the winner of each row marked, and each runner's wins counted. A row opens to each run's price, calls and reason. "Replay" replays its runs side by side on one timeline: the chat, the browser screenshots, and a result card when each run ends. Live, it shows every run on your machine at any stage: a switch at the top right moves the page between raw, draft and published in place, and `?run=<id>@raw&run=<id>@draft` puts one run's transcript next to its draft on one timeline. Built, it shows the published runs alone.
 - `mcp.ts` is an MCP server over the runs, so an agent can review a run step by step, screenshots included, and record its verdict:
 
   ```sh
@@ -82,7 +75,7 @@ pnpm check                                                   # svelte-check: the
   claude mcp add --transport http shopping-arena http://127.0.0.1:7802/mcp
   ```
 
-  `list_runs`, `read_session` and `read_step` (a run at any stage: as recorded, draft, published), `dump_sessions` (several, as recorded, whole to one file, images left out), `set_verdict` (a reviewer's verdict, for a task no code can grade or to overrule a check), `export_run`, `redact_export`, and `list_sessions` for any other Claude Code session.
+  `list_runs`, `read_session` and `read_step` (a run at any stage: as recorded, draft, published), `dump_sessions` (several, as recorded, whole to one file, images left out), `set_verdict` (a run's verdict), `export_run`, `redact_export`, and `list_sessions` for any other Claude Code session.
 
 ## Publish
 

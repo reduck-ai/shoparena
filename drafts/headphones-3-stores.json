@@ -1,0 +1,7 @@
+[
+	{
+		"id": "headphones-3-stores",
+		"name": "One pair of headphones, three stores",
+		"prompt": "Find the best price for new Sony WH-1000XM5 headphones (black) on Amazon, Walmart and eBay.\nOn Amazon and Walmart, the product sold new. On eBay, the cheapest Buy It Now listing in new condition, shipping included.\nFor each store: the price, the seller, and the link. Then tell me where to buy it."
+	}
+]

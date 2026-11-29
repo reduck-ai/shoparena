@@ -1,48 +1,42 @@
 <!--
-	A scoreboard over the latest run of every task, led by the one line it comes to, then every
-	task with results, one card each, laid out like a post: the task, and its prompt as the ask
-	it was, cut to two lines with "Show more" for the rest in place; then the comparison, always
-	in view: who did better and by how much, and each tool's time, cost and grade; then a bar at
-	the bottom with the run (a picker when the task has several) and "Replay", its replay on the
-	result. Each tool keeps one colour, its dot and its bar, from the scoreboard to the cards. A
-	grade shows why it was given on a click, so the numbers stay scannable. Given a `stage`
-	(under `pnpm replay`), the tasks are those of that stage and "Replay" stays in it.
+	Every task with results as one table: a row per task, on its newest prompt, and a column per
+	runner, its newest run on that prompt. A cell shows the run's grade and time, and the row's
+	winner has the medal; a column head counts its wins. A click on a row opens it in place: each
+	run's cost, best price, calls and reason, then the prompt and "Replay", the runs side by side.
+	Given a `stage` (under `pnpm replay`), the rows are those of that stage and "Replay" stays in it.
 -->
 <script lang="ts">
 	import { faMedal, faPlay } from "@fortawesome/free-solid-svg-icons";
 	import { FontAwesomeIcon } from "@fortawesome/svelte-fontawesome";
-	import { untrack } from "svelte";
 	import { SvelteSet } from "svelte/reactivity";
 	import { clock } from "./chat/Timeline.svelte";
 	import {
 		ARM_NAMES,
 		day,
-		grader,
+		found,
 		latest,
-		lead,
 		outcome,
-		scoreboard,
+		usd,
 		verdictLabel,
 		type Stage,
 		type TaskTrials,
-		type Trial,
-		usd
+		type Trial
 	} from "./run.ts";
 
 	let { tasks, stage }: { tasks: TaskTrials[]; stage?: Stage } = $props();
 
-	let picked = $state(untrack(() => Object.fromEntries(tasks.map((t) => [t.id, latest(t).id]))));
-	const board = $derived(scoreboard(tasks));
-	const headline = $derived(lead(board));
-	/** Tasks whose prompt is cut, those shown whole, and runs whose grade's reason is shown. */
-	const cut = new SvelteSet<string>();
-	const prompts = new SvelteSet<string>();
-	const reasons = new SvelteSet<string>();
-	/** Marks a task whose prompt overflows its two lines, so only those offer "Show more". */
-	const measure = (node: HTMLElement, id: string) => {
-		if (node.scrollHeight > node.clientHeight) cut.add(id);
-	};
-	const toggle = (set: SvelteSet<string>, id: string) => (set.has(id) ? set.delete(id) : set.add(id));
+	const rows = $derived(
+		tasks.map((task) => {
+			const trial = latest(task);
+			return { task, trial, winner: outcome(trial.runs).winner };
+		})
+	);
+	/** The runners in a fixed order, those with a run on the page only. */
+	const arms = $derived(
+		Object.keys(ARM_NAMES).filter((arm) => rows.some((r) => r.trial.runs.some((run) => run.arm === arm)))
+	);
+	const open = new SvelteSet<string>();
+	const toggle = (id: string) => (open.has(id) ? open.delete(id) : open.add(id));
 
 	const replay = (trial: Trial) =>
 		`?${trial.runs.map((r) => `run=${encodeURIComponent(r.id)}`).join("&")}${stage ? `&stage=${stage}` : ""}&t=end`;
@@ -65,126 +59,68 @@
 		<h1>Shopping Arena</h1>
 		<p class="tagline">AI shopping agents, compared on real stores.</p>
 		<p>
-			The same shopping prompt goes to several agents on real store sites. Define an eval in one file, run it, read every step, and
-			share the results.
+			The same shopping prompt goes to several agents on real store sites. Each answer is graded on its products: real, in stock,
+			as asked, at the price it said. The lowest price wins.
 		</p>
 	</header>
 
-	<section class="board">
-		<!-- A table to a screen reader; the rows stay grids, so a phone can fold them. -->
-		<div role="table" aria-labelledby="metrics">
-			<div class="row head" role="row">
-				<span role="columnheader"><h2 id="metrics">Key metrics</h2></span><span role="columnheader"
-					>Passed</span
-				><span role="columnheader">Avg time*</span><span role="columnheader">Avg cost*</span>
-			</div>
-			{#each board.arms as a (a.arm)}
-				<div class="row" role="row">
-					<span class="arm" role="rowheader" style:--arm="var(--{a.arm})">{ARM_NAMES[a.arm]}</span>
-					<span role="cell">{a.passed}/{a.graded}</span>
-					<span role="cell">{board.compared ? clock(a.ms) : "–"}</span>
-					<span role="cell">{board.compared ? usd(a.usd) : "–"}</span>
+	{#if rows.length}
+		<!-- Wider than a phone with several runners: the table scrolls in its own box, not the page. -->
+		<div class="scroll">
+			<div role="table" aria-label="Results" style:--arms={arms.length}>
+				<div class="row head" role="row">
+					<span role="columnheader">Task</span>
+					{#each arms as arm (arm)}
+						{@const wins = rows.filter((r) => r.winner?.arm === arm).length}
+						<span role="columnheader" class="arm" style:--arm="var(--{arm})">
+							{ARM_NAMES[arm]}
+							<small>{wins} {wins === 1 ? "win" : "wins"}</small>
+						</span>
+					{/each}
 				</div>
-			{/each}
-		</div>
-		{#if headline}
-			<p class="lead" style:--arm="var(--{headline.arm})">
-				<FontAwesomeIcon icon={faMedal} />
-				<span
-					><b>{ARM_NAMES[headline.arm]}</b>{#each headline.lines as line}{" · "}<span class="metric"
-							>{#if line.n}<b>{line.n}</b>{" "}{/if}{line.word}</span
-						>{/each}, on the {board.compared}
-					{board.compared === 1 ? "task" : "tasks"} both passed</span
-				>
-			</p>
-		{/if}
-		<p class="note">
-			{#if board.compared}
-				* Time and cost are the mean over the {board.compared}
-				{board.compared === 1 ? "task" : "tasks"} both tools passed.
-			{:else}
-				* Time and cost show once both tools pass a task.
-			{/if}
-		</p>
-	</section>
-
-	<h2 class="section">Tasks <span>{tasks.length}</span></h2>
-
-	{#each tasks as task (task.id)}
-		{@const trial = task.trials.find((t) => t.id === picked[task.id])!}
-		{@const result = outcome(trial.runs)}
-		{@const longest = Math.max(...trial.runs.map((r) => r.wallMs))}
-		<article>
-			<h3>{task.name}</h3>
-			<!-- The ask, as the replay's chat shows it. -->
-			<div class="ask">
-				<p class="label">Prompt</p>
-				<p class="prompt" class:whole={prompts.has(task.id)} use:measure={task.id}>{trial.runs[0].prompt}</p>
-				{#if cut.has(task.id)}
-					<button class="more" onclick={() => toggle(prompts, task.id)}>
-						{prompts.has(task.id) ? "Show less" : "Show more"}
-					</button>
-				{/if}
-			</div>
-
-			<div class="comparison">
-				<p class="outcome" class:win={result.winner} style:--arm={result.winner && `var(--${result.winner.arm})`}>
-					{#if result.winner}
-						<FontAwesomeIcon icon={faMedal} />
-						<span
-							><b>{ARM_NAMES[result.winner.arm]} won</b>{#each result.lines as line}{" · "}<span
-									class="metric">{#if line.n}<b>{line.n}</b>{" "}{/if}{line.word}</span
-								>{/each}</span
-						>
-					{:else}
-						{result.text}
-					{/if}
-				</p>
-				{#each trial.runs as run (run.id)}
-					{@const why = reasons.has(run.id)}
-					<div class="run" style:--arm="var(--{run.arm})">
-						<span class="arm">{ARM_NAMES[run.arm]}</span>
-						<span class="bar"><span style:width="{(run.wallMs / longest) * 100}%"></span></span>
-						<span class="n">{clock(run.wallMs)}</span>
-						<span class="n">{usd(run.costUsd)}</span>
-						{#if run.verdict?.detail}
-							<button
-								class="grade"
-								class:pass={run.verdict.pass}
-								class:fail={!run.verdict.pass}
-								aria-expanded={why}
-								title="Why?"
-								onclick={() => toggle(reasons, run.id)}>{verdictLabel(run)}</button
-							>
-						{:else}
-							<span class="grade" class:pass={run.verdict?.pass} class:fail={run.verdict?.pass === false}
-								>{verdictLabel(run)}</span
-							>
-						{/if}
+				{#each rows as { task, trial, winner } (task.id)}
+					{@const expanded = open.has(task.id)}
+					<div class="row" class:expanded role="row">
+						<button class="task" role="rowheader" aria-expanded={expanded} onclick={() => toggle(task.id)}>
+							<span class="caret">{expanded ? "▾" : "▸"}</span>{task.name}
+						</button>
+						{#each arms as arm (arm)}
+							{@const run = trial.runs.find((r) => r.arm === arm)}
+							<div class="cell" role="cell" style:--arm="var(--{arm})">
+								{#if run}
+									<span class="grade" class:pass={run.verdict?.pass} class:fail={run.verdict?.pass === false}>
+										{#if run === winner}<FontAwesomeIcon icon={faMedal} />{/if}
+										{verdictLabel(run)}
+									</span>
+									<span class="n">{clock(run.wallMs)}</span>
+									{#if expanded}
+										<span class="n">{[run.costUsd !== null && usd(run.costUsd), found(run)].filter(Boolean).join(" · ")}</span>
+										{#if run.verdict?.detail}<p class="why">{run.verdict.detail}</p>{/if}
+									{/if}
+								{:else}
+									<span class="none">–</span>
+								{/if}
+							</div>
+						{/each}
 					</div>
-					{#if why && run.verdict?.detail}
-						<p class="why">By {grader(run.verdict)}: {run.verdict.detail}</p>
+					{#if expanded}
+						<div class="more" role="row">
+							<p class="prompt">{trial.runs[0].prompt}</p>
+							<span>{day(trial)}</span>
+							<a class="open" href={replay(trial)}><FontAwesomeIcon icon={faPlay} /> Replay</a>
+						</div>
 					{/if}
 				{/each}
 			</div>
-
-			<footer>
-				{#if task.trials.length > 1}
-					<select bind:value={picked[task.id]} aria-label="Run">
-						{#each task.trials as t (t.id)}<option value={t.id}>{day(t)}</option>{/each}
-					</select>
-				{:else}
-					<span>{day(trial)}</span>
-				{/if}
-				<a class="open" href={replay(trial)}><FontAwesomeIcon icon={faPlay} /> Replay</a>
-			</footer>
-		</article>
-	{/each}
+		</div>
+	{:else}
+		<p class="empty">No results yet.</p>
+	{/if}
 </main>
 
 <style>
 	main {
-		max-width: 768px;
+		max-width: 1040px;
 		margin: 0 auto;
 		padding: 32px 16px 64px;
 	}
@@ -203,6 +139,9 @@
 		color: inherit;
 		text-decoration: none;
 	}
+	.top a:hover {
+		color: var(--ink);
+	}
 	/* A primary button, like "Replay": the one call to action up here. */
 	.top .github {
 		display: flex;
@@ -217,9 +156,6 @@
 	.top .github:hover {
 		background: #1f2937;
 		color: #f9fafb;
-	}
-	.top a:hover {
-		color: var(--ink);
 	}
 	/* The approved lockup, at the 20 px minimum height the logo rules set. */
 	.by {
@@ -237,13 +173,11 @@
 		font-weight: 600;
 		letter-spacing: -0.025em;
 	}
-	/* The brand orange marks Reduck's data below, so the words up here stay in ink. */
 	.tagline {
 		margin: 6px 0 12px;
 		font-size: 20px;
 		line-height: 28px;
 		font-weight: 500;
-		color: var(--ink);
 	}
 	header p:not(.tagline) {
 		margin: 0;
@@ -252,218 +186,93 @@
 		line-height: 24px;
 		color: var(--ink-2);
 	}
-	a {
-		color: inherit;
+	.scroll {
+		overflow-x: auto;
+		border: 1px solid var(--line);
+		border-radius: 12px;
+		background: white;
 	}
-	/* A tool's name after its dot, in the tool's colour, `--arm`. */
+	/* Each row is its own grid on the same tracks, so the columns line up. */
+	.row,
+	.more {
+		display: grid;
+		grid-template-columns: minmax(200px, 1.4fr) repeat(var(--arms), minmax(150px, 1fr));
+		min-width: calc(200px + var(--arms) * 150px);
+		border-top: 1px solid var(--line);
+	}
+	.head {
+		border-top: 0;
+		color: var(--ink-3);
+		font-size: 12px;
+	}
+	.head > span {
+		padding: 12px 16px;
+	}
+	/* A runner's name after its dot, in its colour, `--arm`. */
 	.arm {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 8px;
-		min-width: 0;
+		gap: 0 8px;
+		color: var(--ink);
+		font-size: 14px;
 		font-weight: 600;
 	}
 	.arm::before {
 		content: "";
-		flex: none;
 		width: 8px;
 		height: 8px;
 		border-radius: 50%;
 		background: var(--arm);
 	}
-	.board {
-		/* Chrome's ink, and Muse's, would vanish on the board's own. */
-		--chrome: #d1d5db;
-		--muse: #d1d5db;
-		margin-bottom: 40px;
-		padding: 18px 20px 16px;
-		border-radius: 12px;
-		background: var(--ink);
-		color: #f3f4f6;
-	}
-	.board .row {
-		display: grid;
-		grid-template-columns: 1fr 80px 90px 90px;
-		gap: 10px;
-		align-items: center;
-		padding: 8px 0;
-		font-variant-numeric: tabular-nums;
-		font-size: 17px;
-	}
-	.board .row + .row {
-		border-top: 1px solid rgb(255 255 255 / 0.08);
-	}
-	.board .row span:not(:first-child) {
-		text-align: right;
-	}
-	.board .head {
-		align-items: end;
-		padding-top: 0;
+	.arm small {
+		flex-basis: 100%;
+		padding-left: 16px;
+		color: var(--ink-3);
 		font-size: 12px;
-		color: #9ca3af;
+		font-weight: 400;
 	}
-	.board h2 {
-		margin: 0;
-		font-size: 15px;
-		font-weight: 600;
-		color: #f9fafb;
+	/* The whole row opens it: the button's box is stretched over the row. */
+	.row {
+		position: relative;
 	}
-	.board .arm {
-		color: #f9fafb;
+	.task::after {
+		content: "";
+		position: absolute;
+		inset: 0;
 	}
-	/* What the table comes to, set apart from it like the replay's winner card. */
-	.lead {
+	.task {
 		display: flex;
 		align-items: baseline;
 		gap: 8px;
-		margin: 10px 0 0;
-		padding: 10px 12px;
-		border-radius: 8px;
-		background: rgb(255 255 255 / 0.06);
-		color: #d1d5db;
-		font-size: 15px;
-		:global(svg) {
-			flex: none;
-			color: var(--arm);
-		}
-		b {
-			color: #f9fafb;
-			font-weight: 600;
-		}
-	}
-	/* A ratio and its word, never split across lines. */
-	.metric {
-		white-space: nowrap;
-	}
-	.note {
-		margin: 10px 0 0;
-		font-size: 12px;
-		color: #9ca3af;
-	}
-	.section {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		margin: 0 0 12px;
-		font-size: 15px;
-		font-weight: 600;
-	}
-	.section span {
-		padding: 0 7px;
-		border-radius: 10px;
-		background: rgb(17 24 39 / 0.06);
-		font-size: 12px;
-		line-height: 20px;
-		font-weight: 500;
-		color: var(--ink-2);
-	}
-	article {
-		margin-bottom: 16px;
-		padding: 18px 20px 12px;
-		border: 1px solid var(--line);
-		border-radius: 12px;
-		background: white;
-		box-shadow: 0 1px 2px rgb(17 24 39 / 0.04);
-	}
-	h3 {
-		margin: 0;
-		font-size: 17px;
-		line-height: 24px;
-		font-weight: 600;
-	}
-	.ask {
-		margin-top: 10px;
-		padding: 10px 12px;
-		border-radius: 10px;
-		/* Light enough that its grey label keeps 4.5:1. */
-		background: rgb(17 24 39 / 0.03);
-	}
-	.label {
-		margin: 0 0 2px;
-		color: var(--ink-3);
-		font-size: 12px;
-		font-weight: 500;
-	}
-	/* Two lines with an ellipsis until "Show more". */
-	.prompt {
-		display: -webkit-box;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
-		margin: 0;
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
-		color: var(--ink-2);
-	}
-	.prompt.whole {
-		display: block;
-	}
-	/* An inline link, as under a post's text. */
-	.more {
-		margin-top: 2px;
-		padding: 0;
+		padding: 12px 16px;
 		border: 0;
 		background: none;
 		font: inherit;
-		font-size: 13px;
-		font-weight: 500;
-		color: var(--brand-text);
+		font-weight: 600;
+		text-align: left;
+		color: var(--ink);
 		cursor: pointer;
 	}
-	.more:hover {
-		text-decoration: underline;
+	.row:not(.head):hover {
+		background: rgb(17 24 39 / 0.02);
 	}
-	.comparison {
-		margin-top: 16px;
-	}
-	.outcome {
-		display: flex;
-		align-items: baseline;
-		gap: 8px;
-		margin: 0 0 6px;
+	.caret {
 		color: var(--ink-3);
 	}
-	.outcome.win {
-		color: var(--ink-2);
-		:global(svg) {
-			flex: none;
-			color: var(--arm);
-		}
-		b {
-			color: var(--ink);
-			font-weight: 600;
-		}
-	}
-	.run {
-		display: grid;
-		grid-template-columns: 190px 1fr 48px 52px 96px;
-		align-items: center;
-		gap: 10px;
-		margin-top: 8px;
+	.cell {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		padding: 12px 16px;
 		font-variant-numeric: tabular-nums;
 	}
-	.bar {
-		height: 8px;
-		border-radius: 4px;
-		background: rgb(17 24 39 / 0.06);
-	}
-	.bar span {
-		display: block;
-		height: 100%;
-		border-radius: 4px;
-		background: var(--arm);
-	}
-	.n {
-		text-align: right;
-	}
 	.grade {
-		justify-self: end;
-		padding: 0;
-		border: 0;
-		background: none;
-		font: inherit;
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
 		color: var(--ink-3);
+		font-weight: 500;
 	}
 	.grade.pass {
 		color: var(--pass);
@@ -471,45 +280,36 @@
 	.grade.fail {
 		color: var(--fail);
 	}
-	/* A grade with a reason reads as something to click. */
-	button.grade {
-		cursor: pointer;
-		text-decoration: underline dotted;
-		text-underline-offset: 3px;
+	.grade :global(svg) {
+		color: var(--arm);
+	}
+	.n,
+	.none {
+		color: var(--ink-3);
+		font-size: 13px;
 	}
 	.why {
-		margin: 4px 0 0 200px;
-		color: var(--ink-3);
+		margin: 6px 0 0;
+		color: var(--ink-2);
 		font-size: 13px;
 		line-height: 18px;
 	}
-	/* The post's action bar: the run it shows, and where to open it. */
-	footer {
-		display: flex;
-		justify-content: space-between;
+	/* The opened row's prompt, date and replay, under its cells. */
+	.more {
+		grid-template-columns: 1fr auto auto;
 		align-items: center;
-		gap: 12px;
-		margin-top: 16px;
-		padding-top: 12px;
-		border-top: 1px solid var(--line);
+		gap: 16px;
+		padding: 12px 16px;
+		border-top-style: dashed;
 		color: var(--ink-3);
 		font-size: 13px;
 	}
-	/* Text in the bar, like a single run's date, with only its arrow to say it is a picker. */
-	select {
-		max-width: 75%;
-		padding: 0;
-		border: 0;
-		background: none;
-		font: inherit;
-		color: inherit;
-		cursor: pointer;
-	}
-	select:hover {
-		color: var(--ink);
+	.prompt {
+		margin: 0;
+		white-space: pre-wrap;
+		color: var(--ink-2);
 	}
 	.open {
-		flex: none;
 		display: flex;
 		align-items: center;
 		gap: 8px;
@@ -527,50 +327,7 @@
 	.open:hover {
 		background: #1f2937;
 	}
-	/* A phone: a tool's name gets a line of its own, over its numbers. */
-	@media (max-width: 600px) {
-		main {
-			padding-top: 20px;
-		}
-		.top {
-			margin-bottom: 28px;
-		}
-		h1 {
-			font-size: 32px;
-			line-height: 40px;
-		}
-		.tagline {
-			font-size: 18px;
-			line-height: 26px;
-		}
-		.board .row {
-			grid-template-columns: repeat(3, 1fr);
-			row-gap: 4px;
-		}
-		.board .row > :first-child {
-			grid-column: 1 / -1;
-		}
-		.board .row span:not(:first-child) {
-			text-align: left;
-		}
-		.board .head h2 {
-			margin-bottom: 6px;
-		}
-		article {
-			padding: 16px 16px 12px;
-		}
-		/* A fixed grade column, as wide as "Not graded": each row is its own grid, so a
-		   column sized to its content would give each run a bar track of its own length. */
-		.run {
-			grid-template-columns: 1fr 44px 50px 76px;
-			row-gap: 4px;
-			margin-top: 12px;
-		}
-		.run .arm {
-			grid-column: 1 / -1;
-		}
-		.why {
-			margin-left: 0;
-		}
+	.empty {
+		color: var(--ink-3);
 	}
 </style>

@@ -15,6 +15,8 @@ export type Run = {
 	costUsd: number | null;
 	/** Tokens in the model's context at its last call: what the task cost it to hold. */
 	context: number;
+	/** Tool calls the agent made; absent from runs published before it was recorded. */
+	calls?: number;
 	answer: string;
 };
 
@@ -42,15 +44,15 @@ export const usd = (cost: number | null) => (cost === null ? "–" : `$${cost.to
 
 export const kTokens = (n: number) => `${Math.round(n / 1000)}k`;
 
-export const verdictLabel = (run: Run) =>
-	run.verdict ? (run.verdict.pass ? "✓ Passed" : "✗ Failed") : "Not graded";
-
-const GRADERS: Record<NonNullable<Verdict["by"]>, string> = {
-	check: "the check",
-	model: "a model",
-	person: "a person"
-};
-export const grader = (verdict: Verdict) => GRADERS[verdict.by ?? "check"];
+/** A verdict as shown: how many of its products are ok when it has some, else passed or failed. */
+export function verdictLabel(run: Run): string {
+	const v = run.verdict;
+	if (!v) return "Not graded";
+	const mark = v.pass ? "✓" : "✗";
+	return v.products?.length
+		? `${mark} ${v.products.filter((p) => p.ok).length}/${v.products.length} ok`
+		: `${mark} ${v.pass ? "Passed" : "Failed"}`;
+}
 
 /** When a trial's newest run started: its id is the ISO time of that `pnpm bench` call, with
  *  `-` for `:` and `.`. */
@@ -75,25 +77,46 @@ function ratio(mine: number, theirs: number, better: string, worse: string, same
 	return { n: `${n}×`, word: mine < theirs ? better : worse };
 }
 
-/** Who won a trial, and why. A run must pass to win: when only one did, it wins and that is
- *  the whole story; when both did, the faster wins, with each metric as a ratio worded for
- *  whichever way it goes. No winner when a run is missing, ungraded, or both failed. */
+/** The lowest live price among a run's ok products: the best it found. */
+export function best(run: Run): number | null {
+	const prices = (run.verdict?.products ?? []).flatMap((p) => (p.ok && p.price !== null ? [p.price] : []));
+	return prices.length ? Math.min(...prices) : null;
+}
+
+/** What a verdict found, in one line: the best price, the calls wasted. */
+export function found(run: Run): string {
+	const v = run.verdict;
+	const price = best(run);
+	return [
+		price !== null && `best ${price}`,
+		v?.wasted !== undefined && `${run.calls ?? "?"} calls, ${v.wasted} wasted`
+	]
+		.filter(Boolean)
+		.join(" · ");
+}
+
+/** Who won a trial, and why, over any number of runs: passed first, then the lower best price
+ *  (the others stopped looking too early), then the faster. The winner is set against the
+ *  runner-up, each metric worded for whichever way it goes. No winner while a run is ungraded,
+ *  or when none passed. */
 export function outcome(runs: Run[]): { winner: Run | null; lines: Line[]; text: string } {
-	const [a, b] = runs;
-	if (!b) return { winner: null, lines: [], text: `Only ${ARM_NAMES[a.arm]} ran` };
-	if (!a.verdict || !b.verdict) return { winner: null, lines: [], text: "Not graded yet" };
-	const passed = runs.filter((r) => r.verdict?.pass);
-	if (!passed.length) return { winner: null, lines: [], text: "Both failed" };
-	let winner: Run;
-	let lines: Line[];
-	if (passed.length === 1) {
-		winner = passed[0];
-		const loser = winner === a ? b : a;
-		lines = [{ n: "", word: `${ARM_NAMES[loser.arm]} failed` }];
-	} else {
-		const other = a.wallMs <= b.wallMs ? b : a;
-		winner = other === a ? b : a;
-		lines = [ratio(winner.wallMs, other.wallMs, "faster", "slower", "about as fast")];
+	if (runs.length < 2) return { winner: null, lines: [], text: `Only ${ARM_NAMES[runs[0].arm]} ran` };
+	if (runs.some((r) => !r.verdict)) return { winner: null, lines: [], text: "Not graded yet" };
+	const [winner, other] = runs.toSorted(
+		(a, b) =>
+			Number(b.verdict!.pass) - Number(a.verdict!.pass) ||
+			(best(a) ?? Infinity) - (best(b) ?? Infinity) ||
+			a.wallMs - b.wallMs
+	);
+	if (!winner.verdict!.pass) return { winner: null, lines: [], text: "None passed" };
+	const lines: Line[] = [];
+	if (!other.verdict!.pass) lines.push({ n: "", word: "the only one to pass" });
+	else {
+		const [mine, theirs] = [best(winner), best(other)];
+		// A percentage, not a ratio: prices a few percent apart would all read 1.0×.
+		if (mine !== null && theirs !== null && mine < theirs)
+			lines.push({ n: `${Math.max(1, Math.round(100 - (100 * mine) / theirs))}%`, word: "lower price" });
+		lines.push(ratio(winner.wallMs, other.wallMs, "faster", "slower", "about as fast"));
 		// A metric an agent does not show is no comparison.
 		if (winner.costUsd !== null && other.costUsd !== null)
 			lines.push(ratio(winner.costUsd, other.costUsd, "cheaper", "costlier", "about the same cost"));
@@ -104,50 +127,10 @@ export function outcome(runs: Run[]): { winner: Run | null; lines: Line[]; text:
 	return { winner, lines, text: `${ARM_NAMES[winner.arm]} won · ${said}` };
 }
 
-/** The trial a task is shown by: its newest with both tools, else its newest. */
+/** The trial a task is shown by: its newest with several runners, else its newest. */
 export const latest = (task: TaskTrials): Trial =>
 	task.trials.find((t) => t.runs.length > 1) ?? task.trials[0];
 
-/** Each tool over the latest trial of every task: how many of its graded runs passed, and its
- *  mean time and cost over the tasks both tools passed, so that a fast failure does not pass
- *  for speed. */
-export function scoreboard(tasks: TaskTrials[]) {
-	const trials = tasks.map(latest).filter((t) => t.runs.length > 1);
-	const bothPassed = trials.filter((t) => t.runs.every((r) => r.verdict?.pass));
-	const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / (xs.length || 1);
-	const arms = [...new Set(trials.flatMap((t) => t.runs.map((r) => r.arm)))];
-	return {
-		compared: bothPassed.length,
-		arms: arms.map((arm) => {
-			const mine = (ts: Trial[]) => ts.flatMap((t) => t.runs.filter((r) => r.arm === arm));
-			const graded = mine(trials).filter((r) => r.verdict);
-			const costs = mine(bothPassed).map((r) => r.costUsd);
-			return {
-				arm,
-				passed: graded.filter((r) => r.verdict!.pass).length,
-				graded: graded.length,
-				ms: mean(mine(bothPassed).map((r) => r.wallMs)),
-				// Unknown, not free, when a run shows no cost.
-				usd: costs.includes(null) ? null : mean(costs as number[])
-			};
-		})
-	};
-}
-
-/** The scoreboard in one line: the faster tool over the tasks both passed (the cheaper on a
- *  tie of time), and by how much it was faster and cheaper (or costlier). None until a task has
- *  both tools passing, and none on a tie of both, which no tool leads. */
-export function lead(board: ReturnType<typeof scoreboard>) {
-	if (!board.compared) return null;
-	const [a, b] = board.arms;
-	if (a.ms === b.ms && a.usd === b.usd) return null;
-	const winner = a.ms < b.ms || (a.ms === b.ms && (a.usd ?? 0) < (b.usd ?? 0)) ? a : b;
-	const other = winner === a ? b : a;
-	const lines = [ratio(winner.ms, other.ms, "faster", "slower", "about as fast")];
-	if (winner.usd !== null && other.usd !== null)
-		lines.push(ratio(winner.usd, other.usd, "cheaper", "costlier", "about the same cost"));
-	return { arm: winner.arm, lines };
-}
 
 /** A model id as people say it: `claude-opus-5-5` is "Opus 5.5". An id of another shape is
  *  shown as it is. */
