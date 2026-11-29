@@ -69,12 +69,14 @@ export function best(run: Run): number | null {
 	return prices.length ? Math.min(...prices) : null;
 }
 
-/** What a verdict found, in one line: the best price, the calls wasted. */
+/** What a verdict found, in one line: the best price, the products seen and how many fit, the
+ *  calls wasted. */
 export function found(run: Run): string {
 	const v = run.verdict;
 	const price = best(run);
 	return [
 		price !== null && `best ${price}`,
+		v?.seen !== undefined && `${v.seen} products seen, ${v.relevant ?? "?"} relevant`,
 		v?.wasted !== undefined && `${run.calls ?? "?"} calls, ${v.wasted} wasted`
 	]
 		.filter(Boolean)

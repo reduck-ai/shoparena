@@ -1,14 +1,14 @@
 <!--
 	Two tabs over the tasks' newest trials (`latest`): Leaderboard, a row per runner, ranked by how
 	many trials it won; Per task, a row per task: its prompt cut to one line (whole on hover), its
-	winner, and each runner's price or time (with details, its products beside it). A row opens its
-	replay.
+	winner, and each runner's price or time. A runner's cell, hovered, shows its run's card: its
+	grade, time, products and why.
 -->
 <script lang="ts">
-	import { faMedal } from "@fortawesome/free-solid-svg-icons";
+	import { faMedal, faPlay } from "@fortawesome/free-solid-svg-icons";
 	import { FontAwesomeIcon } from "@fortawesome/svelte-fontawesome";
 	import { clock } from "./chat/Timeline.svelte";
-	import { ARM_NAMES, best, latest, outcome, verdictLabel, type Run, type TaskTrials, type Trial } from "./run.ts";
+	import { ARM_NAMES, best, found, latest, outcome, verdictLabel, type Run, type TaskTrials, type Trial } from "./run.ts";
 
 	let { tasks }: { tasks: TaskTrials[] } = $props();
 
@@ -55,26 +55,40 @@
 	};
 	const TABS = { leaderboard: "Leaderboard", tasks: "Per task" };
 
-	/** The tab, what cells show and the details are the address (`?tab=tasks&show=time&details`),
-	 *  each its first choice when absent. */
-	const params = new URLSearchParams(location.search);
+	/** The tab and what cells show are the address (`?tab=tasks&show=time`), each its first choice
+	 *  when absent. */
 	const param = (key: string, choices: object) => {
-		const v = params.get(key);
+		const v = new URLSearchParams(location.search).get(key);
 		return v && v in choices ? v : Object.keys(choices)[0];
 	};
 	let tab = $state(param("tab", TABS));
 	let show = $state(param("show", SHOWN));
-	let details = $state(params.has("details"));
-	$effect(() => {
-		const q = new URLSearchParams({ tab, show });
-		if (details) q.set("details", "");
-		history.replaceState(null, "", `?${q}`.replace(/=$/, ""));
-	});
+	$effect(() => history.replaceState(null, "", `?${new URLSearchParams({ tab, show })}`));
 
+	/** The run whose card is open: a preview while its cell is hovered, pinned once it is clicked,
+	 *  until a click elsewhere or Escape. One card for the page, placed on the page by its cell
+	 *  (the table's scroll box would clip one inside a cell): under it, or over it when the cell is
+	 *  low on the screen. */
+	let card = $state<{ run: Run; x: number; y: number; low: boolean; pinned: boolean } | null>(null);
+	const open = (run: Run, cell: Element, pinned: boolean) => {
+		const r = cell.getBoundingClientRect();
+		const low = r.bottom > innerHeight * 0.6;
+		card = { run, x: r.right + scrollX, y: (low ? r.top - 4 : r.bottom + 4) + scrollY, low, pinned };
+	};
+	const page = (url: string) => {
+		const u = new URL(url);
+		return u.hostname.replace(/^www\./, "") + u.pathname;
+	};
+	/** A row's runs side by side, from their ends. */
 	const replay = (trial: Trial) =>
 		`?${trial.runs.map((r) => `run=${encodeURIComponent(r.id)}`).join("&")}&t=end`;
 	const percent = (n: number, of: number) => `${Math.round((100 * n) / of)}%`;
 </script>
+
+<svelte:window
+	onclick={(e) => !(e.target as Element).closest(".card") && (card = null)}
+	onkeydown={(e) => e.key === "Escape" && (card = null)}
+/>
 
 <main>
 	<header>
@@ -109,7 +123,6 @@
 					{#each Object.entries(SHOWN) as [key, { label }] (key)}
 						<button class:on={show === key} onclick={() => (show = key)}>{label}</button>
 					{/each}
-					<label><input type="checkbox" bind:checked={details} /> Details</label>
 				</span>
 			{/if}
 		</nav>
@@ -134,22 +147,22 @@
 					</tbody>
 				</table>
 			{:else}
-				<table class="tasks" class:details>
+				<table class="tasks">
 					<thead>
 						<tr>
 							<th>Prompt</th>
 							<th>Winner</th>
 							{#each arms as arm (arm)}
 								<th class="n arm" style:--arm="var(--{arm})">{ARM_NAMES[arm]}</th>
-								{#if details}<th class="n">Products</th>{/if}
 							{/each}
+							<th class="play">Replay</th>
 						</tr>
 					</thead>
 					<tbody>
 						{#each rows as { task, trial, result } (task.id)}
 							{@const scores = trial.runs.map(SHOWN[show].score).filter((n) => n !== null)}
 							<tr>
-								<td title={trial.runs[0].prompt}><a href={replay(trial)}>{trial.runs[0].prompt}</a></td>
+								<td title={trial.runs[0].prompt}>{trial.runs[0].prompt}</td>
 								<td class:muted={!result.winner} title={result.text}>
 									{#if result.winner}
 										<span class="arm" style:--arm="var(--{result.winner.arm})">{ARM_NAMES[result.winner.arm]}</span>
@@ -157,18 +170,47 @@
 								</td>
 								{#each arms as arm (arm)}
 									{@const run = trial.runs.find((r) => r.arm === arm)}
-									<td class="n" class:strong={run && scores.length && SHOWN[show].score(run) === Math.min(...scores)} title={run?.verdict?.detail}>
-										{run ? SHOWN[show].value(run) : "–"}
+									<td class="n" class:strong={run && scores.length && SHOWN[show].score(run) === Math.min(...scores)}>
+										{#if run}
+											<button
+												onmouseenter={(e) => !card?.pinned && open(run, e.currentTarget, false)}
+												onmouseleave={() => !card?.pinned && (card = null)}
+												onclick={(e) => {
+													e.stopPropagation();
+													if (card?.pinned && card.run === run) card = null;
+													else open(run, e.currentTarget, true);
+												}}>{SHOWN[show].value(run)}</button
+											>
+										{:else}–{/if}
 									</td>
-									{#if details}<td class="n" title={run?.verdict?.detail}>{run ? verdictLabel(run) : "–"}</td>{/if}
 								{/each}
+								<td class="play"><a href={replay(trial)} aria-label="Replay"><FontAwesomeIcon icon={faPlay} /></a></td>
 							</tr>
 						{/each}
 					</tbody>
 				</table>
 			{/if}
 		</div>
-		{#if tab === "tasks" && show === "price"}<p class="note">Price: the lowest price among the products that are in stock and fit the ask. Hover a cell for why.</p>{/if}
+		{#if tab === "tasks" && show === "price"}<p class="note">Price: the lowest price among the products that are in stock and fit the ask. Hover a cell for its products and why.</p>{/if}
+		{#if card}
+			{@const { run } = card}
+			<aside class="card" class:low={card.low} class:pinned={card.pinned} style:left="{card.x}px" style:top="{card.y}px">
+				<header>
+					<strong class="arm" style:--arm="var(--{run.arm})">{ARM_NAMES[run.arm]}</strong>
+					<span>{verdictLabel(run)} · {clock(run.wallMs)}</span>
+				</header>
+				{#if found(run)}<p class="found">{found(run)}</p>{/if}
+				{#each run.verdict?.products ?? [] as p (p.url)}
+					<a class="product" class:off={!p.ok} href={p.url} target="_blank" rel="noreferrer">
+						<span>{p.ok ? "✓" : "✗"}</span>
+						<span class="url">{page(p.url)}</span>
+						<span>{p.price?.toFixed(2) ?? "–"}</span>
+					</a>
+					{#if p.note}<p class="why">{p.note}</p>{/if}
+				{/each}
+				{#if run.verdict?.detail}<p class="why">{run.verdict.detail}</p>{/if}
+			</aside>
+		{/if}
 	{:else}
 		<p class="empty">No results yet.</p>
 	{/if}
@@ -257,13 +299,6 @@
 		color: var(--ink-3);
 		font-size: 13px;
 	}
-	nav label {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		margin-left: 12px;
-		cursor: pointer;
-	}
 	nav button {
 		padding: 6px 12px;
 		border: 0;
@@ -310,12 +345,24 @@
 	td {
 		border-top: 1px solid var(--line);
 	}
+	/* Replay: a narrow last column, its link quiet until its row is hovered. */
+	.tasks .play {
+		width: 64px;
+		padding: 0;
+		text-align: center;
+	}
+	.play a {
+		display: block;
+		padding: 10px 0;
+		color: var(--ink-3);
+		font-size: 11px;
+	}
+	tr:hover .play a,
+	.play a:hover {
+		color: var(--ink);
+	}
 	.tasks th:first-child {
 		width: 46%;
-	}
-	/* Details adds a column per runner: the prompt gives them its room. */
-	.tasks.details th:first-child {
-		width: 28%;
 	}
 	.n {
 		text-align: right;
@@ -347,21 +394,81 @@
 			color: var(--arm);
 		}
 	}
-	/* The prompt's link is stretched over its row: the whole row opens the replay. */
-	tbody tr {
-		position: relative;
-	}
 	tbody tr:hover {
 		background: rgb(17 24 39 / 0.02);
 	}
-	td a {
+	/* A run's card: its grade and time, a line per product, then why. */
+	/* The value opens its run's card: hovered, a preview; clicked, pinned. */
+	td button {
+		padding: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		color: inherit;
+		cursor: pointer;
+	}
+	td button:hover {
+		text-decoration: underline dotted;
+	}
+	/* Its right edge on the cell's, under it, or over it when `low`. A preview lets the pointer
+	   through; a pinned card is read and clicked. */
+	.card {
+		position: absolute;
+		z-index: 4;
+		width: 360px;
+		padding: 12px 14px;
+		border-radius: 10px;
+		background: white;
+		box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgb(17 24 39 / 0.12);
+		font-size: 13px;
+		transform: translateX(-100%);
+		pointer-events: none;
+	}
+	.card.low {
+		transform: translate(-100%, -100%);
+	}
+	.card.pinned {
+		pointer-events: auto;
+	}
+	.card header {
+		display: flex;
+		justify-content: space-between;
+		margin-bottom: 8px;
+		color: var(--ink-3);
+	}
+	.product {
+		display: grid;
+		grid-template-columns: 16px 1fr auto;
+		gap: 6px;
+		padding: 2px 4px;
+		margin: 0 -4px;
+		border-radius: 4px;
 		color: var(--ink);
 		text-decoration: none;
+		font-variant-numeric: tabular-nums;
 	}
-	td a::after {
-		content: "";
-		position: absolute;
-		inset: 0;
+	.product:hover {
+		background: rgb(17 24 39 / 0.05);
+	}
+	.product.off {
+		color: var(--fail);
+	}
+	.url {
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+	.why {
+		margin: 2px 0 6px 22px;
+		color: var(--ink-2);
+		line-height: 18px;
+	}
+	.found {
+		margin: -4px 0 8px;
+		color: var(--ink-2);
+	}
+	.card > .why:last-child {
+		margin: 8px 0 0;
 	}
 	.note {
 		margin: 8px 0 0;
