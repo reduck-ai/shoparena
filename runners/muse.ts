@@ -90,7 +90,9 @@ async function read(chat_id: string, signal: AbortSignal) {
 
 const muse: Runner = Object.assign(
 	async (prompt: string, signal: AbortSignal) => {
-		await (reset ??= reduck("reduck/muse.ai/reset_muse", { confirm: "true" }));
+		// A busy paired Chrome can fail the reset, and every Muse run of the call waits on it: a second try.
+		const resetMuse = () => reduck("reduck/muse.ai/reset_muse", { confirm: "true" });
+		await (reset ??= resetMuse().catch(resetMuse));
 		const asked = await reduck("reduck/muse.ai/ask", { question: prompt });
 		return read(asked.threadId, signal);
 	},
