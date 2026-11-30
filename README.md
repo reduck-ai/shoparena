@@ -17,7 +17,7 @@ Every run keeps its conversation, so any result can be checked against what the 
 - **Task**: a prompt, in a JSON file of `tasks/`.
 - **Run**: one task on one arm. Its id is `<time>/<task>.<arm>`, `<time>` the `pnpm bench` call that ran it.
 - **Trial**: the newest run of each arm on one prompt of a task, whichever call ran it: what the page compares.
-- **Verdict**: `{ pass, detail, products, wasted }`, given by a reviewer who read the run (`set_verdict`): each product the answer gives, read live from its store, and the calls that brought nothing new. A run passes only when it gives products and every one is real, in stock, fits the ask and costs what it said. Of two that pass, the lower best price wins, then the faster.
+- **Verdict**: `{ pass, detail, products, wasted, seen, relevant }`, given by a reviewer who read the run (`set_verdict`): each product the answer gives, read live from its store, the calls that brought nothing new, and the products the agent read and how many of them fit the ask. A run passes only when it gives products and every one is real, in stock, fits the ask and costs what it said. Of two that pass, the lower best price wins, then the faster.
 
 ## Your first eval
 

@@ -235,10 +235,19 @@ function build() {
 					.int()
 					.min(0)
 					.optional()
-					.describe("Calls that brought no new information: a repeat, a dead end, a search off the ask.")
+					.describe("Calls that brought no new information: a repeat, a dead end, a search off the ask."),
+				seen: z
+					.number()
+					.int()
+					.min(0)
+					.optional()
+					.describe(
+						"Products whose data the agent read, each once (a size or a color of a product is the same product): in its tool results (grep lists their links), or for Muse in its screenshots."
+					),
+				relevant: z.number().int().min(0).optional().describe("Of the products seen, those that fit the ask.")
 			}
 		},
-		async ({ id, pass, detail, products, wasted }) => {
+		async ({ id, pass, detail, products, wasted, seen, relevant }) => {
 			if (products && pass !== (products.length > 0 && products.every((p) => p.ok)))
 				throw new Error("a run passes only when it gives products and every one is ok");
 			const [folder] = id.split("/");
@@ -250,7 +259,7 @@ function build() {
 				.map((line) => JSON.parse(line));
 			const row = rows.find((r) => `${folder}/${r.task}.${r.arm}` === id && !r.skipped);
 			if (!row) throw new Error(`no run ${id}`);
-			row.verdict = { pass, detail, products, wasted };
+			row.verdict = { pass, detail, products, wasted, seen, relevant };
 			writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
 			return json({ id, verdict: row.verdict });
 		}
