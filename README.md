@@ -61,8 +61,8 @@ pnpm check                                                   # svelte-check: the
 
 - **Verdict**: see above.
 - **Time**: the conversation's own, from the ask to the last message, so what a runner spends to reach its agent is not counted.
-- **Cost**: what the agent reports it billed: for Claude Code, side models included. `–` for an agent that shows none (Muse, and ShopDuck's deployment).
-- **Final context**: the tokens in the model's context when the task ends: the last API call's prompt (input + cache read + cache write) plus its output. For Claude Code it can be too high by the last reply's thinking, never too low. Not shown by Muse.
+- **Cost**: what the agent reports it billed: for Claude Code, side models included. `–` for an agent that shows none (Muse, ShopDuck).
+- **Final context**: the tokens in the model's context when the task ends: the last API call's prompt (input + cache read + cache write) plus its output. For Claude Code it can be too high by the last reply's thinking, never too low. Not shown by Muse or ShopDuck.
 
 ## Read, grade and replay
 

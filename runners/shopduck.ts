@@ -46,13 +46,7 @@ const shopduck: Runner = async (prompt, signal) => {
 	const parts = new Map<string, string>();
 	/** What ShopDuck showed with its `show` tool: cards whose links its reply only points to. */
 	const shown: string[] = [];
-	const models = new Set<string>();
-	const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-	const prompts: number[] = [];
-	let lastOutput = 0;
-	let usd = 0;
 	for (const { type, data, at } of facts) {
-		if (type === "model.started") models.add(data.modelId);
 		if (type === "content.completed" && data.kind === "text" && data.value?.trim()) {
 			parts.set(data.partId, data.value);
 			steps.push({ kind: "text", at, text: data.value });
@@ -79,17 +73,6 @@ const shopduck: Runner = async (prompt, signal) => {
 			step.error = data.outcome !== "completed";
 			step.result = data.error?.message ?? JSON.stringify(data.output ?? data.outputRef ?? "");
 		}
-		if (type === "usage.recorded") {
-			// eve's inputTokens count the tokens read from cache too.
-			const u = data.usage;
-			tokens.input += u.inputTokens - u.cacheReadTokens;
-			tokens.output += u.outputTokens;
-			tokens.cacheRead += u.cacheReadTokens;
-			tokens.cacheWrite += u.cacheWriteTokens;
-			prompts.push(u.inputTokens);
-			lastOutput = u.outputTokens;
-			usd += u.costUsd ?? 0;
-		}
 	}
 
 	const settled = facts.find((f) => f.type === "turn.settled")!;
@@ -105,13 +88,13 @@ const shopduck: Runner = async (prompt, signal) => {
 		start,
 		end: settled.at,
 		durationMs: Date.parse(settled.at) - Date.parse(start),
-		models: [...models],
-		turns: prompts.length,
+		// ShopDuck shows a visitor neither its model nor what it spent.
+		models: [],
+		turns: 0,
 		steps,
-		tokens,
-		context: { start: prompts[0] ?? 0, peak: Math.max(0, ...prompts), end: (prompts.at(-1) ?? 0) + lastOutput },
-		// The deployment's gateway reports a cost of 0: unknown, not free.
-		cost: usd ? { usd, byModel: {}, since: start } : null
+		tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		context: { start: 0, peak: 0, end: 0 },
+		cost: null
 	};
 };
 
