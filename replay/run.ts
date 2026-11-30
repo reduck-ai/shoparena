@@ -36,10 +36,6 @@ export const ARM_NAMES: Record<string, string> = {
 	muse: "Muse"
 };
 
-export const usd = (cost: number | null) => (cost === null ? "–" : `$${cost.toFixed(2)}`);
-
-export const kTokens = (n: number) => `${Math.round(n / 1000)}k`;
-
 /** A verdict as shown: how many of its products are ok when it has some, else passed or failed. */
 export function verdictLabel(run: Run): string {
 	const v = run.verdict;
@@ -67,20 +63,6 @@ function ratio(mine: number, theirs: number, better: string, worse: string, same
 export function best(run: Run): number | null {
 	const prices = (run.verdict?.products ?? []).flatMap((p) => (p.ok && p.price !== null ? [p.price] : []));
 	return prices.length ? Math.min(...prices) : null;
-}
-
-/** What a verdict found, in one line: the best price, the products seen and how many fit, the
- *  calls wasted. */
-export function found(run: Run): string {
-	const v = run.verdict;
-	const price = best(run);
-	return [
-		price !== null && `best ${price}`,
-		v?.seen !== undefined && `${v.seen} products seen, ${v.relevant ?? "?"} relevant`,
-		v?.wasted !== undefined && `${run.calls ?? "?"} calls, ${v.wasted} wasted`
-	]
-		.filter(Boolean)
-		.join(" · ");
 }
 
 /** Who won a trial, and why, over any number of runs: passed first, then the lower best price

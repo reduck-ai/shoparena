@@ -22,14 +22,12 @@
 	import Timeline, { clock } from "./chat/Timeline.svelte";
 	import {
 		ARM_NAMES,
-		found,
-		kTokens,
+		best,
 		modelName,
 		verdictLabel,
 		outcome,
 		type RunWithSession,
-		type TaskTrials,
-		usd
+		type TaskTrials
 	} from "./run.ts";
 
 	let {
@@ -134,18 +132,18 @@
 					onexpand={runs.length > 1 && !collapsed ? () => (staged = i) : undefined}
 				/>
 				{#if done && !closed.has(run.id)}
+					{@const products = run.verdict?.products ?? []}
 					<div class="veil" transition:fade={{ duration: 200 }}>
 						<div class="card" in:receive={{ key: run }} out:send={{ key: run }}>
 							<button class="close" onclick={() => closed.add(run.id)} aria-label="Close">
 								<FontAwesomeIcon icon={faXmark} />
 							</button>
-							<div class="verdict">{verdictLabel(run)}</div>
+							<div class="verdict">{run.verdict ? (run.verdict.pass ? "✓ Passed" : "✗ Failed") : "Not graded"}</div>
 							<div class="metrics">
+								<div><b>{products.length ? `${products.filter((p) => p.ok).length}/${products.length}` : "–"}</b>products ok</div>
+								<div><b>{best(run)?.toFixed(2) ?? "–"}</b>best price</div>
 								<div><b>{clock(run.wallMs)}</b>time</div>
-								<div><b>{usd(run.costUsd)}</b>cost</div>
-								<div><b>{run.context ? kTokens(run.context) : "–"}</b>final context</div>
 							</div>
-							{#if found(run)}<div class="found">{found(run)}</div>{/if}
 							{#if run.verdict?.detail}
 								<button class="why" class:open={whole.has(run.id)} onclick={() => whole.add(run.id)}>
 									<span>Why:</span>
@@ -415,11 +413,6 @@
 	}
 	.why span {
 		color: #7b7a74;
-	}
-	.found {
-		margin-top: 12px;
-		color: #3d3d3a;
-		font-size: 13px;
 	}
 	.metrics b {
 		display: block;
