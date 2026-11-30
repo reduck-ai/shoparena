@@ -24,12 +24,13 @@ import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { fault } from "./faults.ts";
 import claude from "./runners/claude.ts";
+import grok from "./runners/grok.ts";
 import muse from "./runners/muse.ts";
 import shopduck from "./runners/shopduck.ts";
 import type { Session } from "./session.ts";
 import { tasks, type Runner, type Task } from "./task.ts";
 
-const families = [claude, muse, shopduck];
+const families = [claude, grok, muse, shopduck];
 const runners: Record<string, Runner> = Object.assign({}, ...families);
 
 const { values: flags } = parseArgs({

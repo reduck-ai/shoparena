@@ -7,6 +7,7 @@ The same shopping prompt goes to several agents on real store sites. Define an e
 The same prompt goes to each **arm**, and each returns its conversation. An arm is a **runner** under a name, a function from a prompt to a conversation (`runners/`):
 
 - **reduck**, **chrome**: one Claude Code session through the Agent SDK (the `claude_code` system prompt), with exactly one browser tool: the [Reduck](https://reduck.ai) MCP server, which runs saved browser scripts, or Claude in Chrome (`--chrome`). The two differ in that tool and in one sentence of the prompt ("Use Reduck MCP." or "Use Claude for Chrome MCP."); `--strict-mcp-config` and `ENABLE_CLAUDEAI_MCP_SERVERS=false` keep any other MCP server out of both.
+- **grok**: [Grok](https://grok.com), xAI's agent, through the Reduck scripts of grok.com, run on the paired Chrome where its account is signed in. Its steps are the tool calls Grok records (each web search and opened page, with what it returned).
 - **shopduck**: [ShopDuck](https://shopduck.ai), over its own HTTP API. `SHOPDUCK_URL` names another deployment.
 - **muse**: Muse (muse.ai), through the Reduck scripts of muse.ai, run on the paired Chrome where its account is signed in. Muse recalls its past chats, so a `pnpm bench` call resets the account (`muse.ai/reset_muse`: every chat and its memory are deleted) before its first Muse run. Its steps and its browser's screenshots come from Muse's own activity record (`muse.ai/get_activity`).
 
@@ -40,7 +41,7 @@ A prompt is what a shopper would type: the outcome they want in their own words,
 
 ## Run
 
-Requirements: Node 22.18+, pnpm, and Chrome with the Reduck extension paired, which the `muse` and `reduck` arms drive: its sign-ins are the test fixture. The `reduck` and `chrome` arms also need [Claude Code](https://claude.com/claude-code), and `chrome` Claude in Chrome.
+Requirements: Node 22.18+, pnpm, and Chrome with the Reduck extension paired, which the `muse`, `grok` and `reduck` arms drive: its sign-ins are the test fixture. The `reduck` and `chrome` arms also need [Claude Code](https://claude.com/claude-code), and `chrome` Claude in Chrome.
 
 ```sh
 pnpm install
