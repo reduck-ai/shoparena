@@ -1,12 +1,13 @@
 <!--
-	Two tabs over the tasks' newest trials (`latest`): Leaderboard, a row per runner, ranked by how
-	many trials it won; Per task, a row per task: its prompt cut to one line (whole on hover), its
-	winner, and under each runner the metrics ticked in View. A runner's cell, hovered, shows
-	its run's card: its grade, time, products and why.
+	Two tabs over the tasks' newest trials (`latest`): Leaderboard, a row per runner, ranked by its
+	win rate; Per task, a row per task: its prompt cut to one line (whole on hover), its winner, and
+	under each runner the metrics ticked in View. Every column is defined in `COLUMNS`, its meaning
+	its heading's hover. A best price, hovered, shows why; returned products, each product.
 -->
 <script lang="ts">
-	import { faMedal, faPlay } from "@fortawesome/free-solid-svg-icons";
+	import { faCircleInfo, faMedal, faPlay } from "@fortawesome/free-solid-svg-icons";
 	import { FontAwesomeIcon } from "@fortawesome/svelte-fontawesome";
+	import type { HTMLThAttributes } from "svelte/elements";
 	import { clock } from "./chat/Timeline.svelte";
 	import { ARM_NAMES, best, latest, outcome, verdictLabel, type Run, type TaskTrials, type Trial } from "./run.ts";
 
@@ -22,72 +23,104 @@
 	const arms = $derived(
 		Object.keys(ARM_NAMES).filter((arm) => rows.some((r) => r.trial.runs.some((run) => run.arm === arm)))
 	);
-	/** Each runner over the trials it ran: wins first, then the win rate. */
-	const board = $derived(
-		arms
-			.map((arm) => {
-				const runs = rows.flatMap((r) => r.trial.runs.filter((run) => run.arm === arm));
-				const wins = rows.filter((r) => r.result.winner?.arm === arm).length;
-				return {
-					arm,
-					trials: runs.length,
-					wins,
-					passed: runs.filter((r) => r.verdict?.pass).length,
-					time: runs.reduce((s, r) => s + r.wallMs, 0) / runs.length
-				};
-			})
-			.sort((a, b) => b.wins - a.wins || b.wins / b.trials - a.wins / a.trials)
-	);
-
-	/** What a runner's cell on Per task shows, and what `hint` says of it under the table. `score`
-	 *  is what the row's best is the lowest of, null for a run that has none: only a run that
-	 *  passed is fastest. */
-	const SHOWN: Record<
+	const share = (n: number) => `${Math.round(100 * n)}%`;
+	/** Every column of both tables, defined once: its heading, and what it means when that is not
+	 *  obvious, the hover of the heading's ⓘ. A runner's metric has `n`, its number for a run among
+	 *  its trial's `runs` (undefined: none). `text` shows a number, one decimal by default; `bold` is which way the best goes: among a row's runs that
+	 *  passed on Per task, among the runners on Leaderboard. */
+	const COLUMNS: Record<
 		string,
-		{ label: string; hint: string; value: (run: Run) => string; score: (run: Run) => number | null }
+		{
+			label: string;
+			hint?: string;
+			n?: (run: Run, runs: Run[]) => number | undefined;
+			text?: (n: number) => string;
+			bold?: "least" | "most";
+		}
 	> = {
+		prompt: { label: "Prompt" },
+		winner: { label: "Winner", hint: "The cheapest agent that passed. On a tie, the fastest." },
+		agent: { label: "Agent" },
+		passed: {
+			label: "Passed",
+			hint: "Runs where every product is real, in stock, as asked and at the price said.",
+			text: share,
+			bold: "most"
+		},
 		price: {
 			label: "Best price",
-			hint: "Best price: the lowest among the products that are in stock and fit the ask; hover it for why.",
-			value: (run) => best(run)?.toFixed(2) ?? (run.verdict?.pass === false ? "Failed" : "–"),
-			score: best
+			hint: "Its cheapest product that is in stock and fits the ask.",
+			n: (run) => best(run) ?? undefined,
+			text: (n) => n.toFixed(2),
+			bold: "least"
 		},
-		time: {
-			label: "Time",
-			hint: "Time: from the ask to the answer. In bold, the fastest run that passed.",
-			value: (run) => clock(run.wallMs),
-			score: (run) => (run.verdict?.pass ? run.wallMs : null)
+		savings: {
+			label: "Savings",
+			hint: "How much cheaper than the most expensive agent.",
+			n: (run, runs) => {
+				const price = best(run);
+				const prices = runs.flatMap((r) => best(r) ?? []);
+				return price === null || prices.length < 2 ? undefined : 1 - price / Math.max(...prices);
+			},
+			text: share,
+			bold: "most"
 		},
-		seen: {
-			label: "Searched products",
-			hint: "Searched products: those the agent read. In bold, the most.",
-			value: (run) => String(run.verdict?.seen ?? "–"),
-			score: (run) => (run.verdict?.seen === undefined ? null : -run.verdict.seen)
-		},
+		time: { label: "Time", hint: "From the question to the answer.", n: (run) => run.wallMs, text: clock, bold: "least" },
+		seen: { label: "Searched products", hint: "Products it looked at.", n: (run) => run.verdict?.seen, bold: "most" },
 		relevant: {
 			label: "Relevant products",
-			hint: "Relevant products: those it read that fit the ask. In bold, the most.",
-			value: (run) => String(run.verdict?.relevant ?? "–"),
-			score: (run) => (run.verdict?.relevant === undefined ? null : -run.verdict.relevant)
+			hint: "Products it looked at that fit the ask.",
+			n: (run) => run.verdict?.relevant,
+			bold: "most"
 		},
 		returned: {
 			label: "Returned products",
-			hint: "Returned products: those its answer gives; hover it for each one.",
-			value: (run) => String(run.verdict?.products?.length ?? "–"),
-			score: () => null
-		}
+			hint: "Products in its answer.",
+			n: (run) => run.verdict?.products?.length,
+			bold: "most"
+		},
+		replay: { label: "Replay" }
 	};
+	const METRICS = Object.keys(COLUMNS).filter((key) => COLUMNS[key].n);
+	/** The metrics a runner's mean says something of: best prices of other products do not add up. */
+	const MEANS = METRICS.filter((key) => key !== "price");
+	const text = (key: string, n: number | undefined) =>
+		n === undefined ? "–" : (COLUMNS[key].text ?? ((n) => String(Math.round(10 * n) / 10)))(n);
+	/** Whether `n` is the best of the numbers under its column, its `bold` way: none is for no number. */
+	const top = (key: string, n: number | undefined, ns: (number | undefined)[]) => {
+		const known = ns.filter((m) => m !== undefined);
+		if (n === undefined || !COLUMNS[key].bold) return false;
+		return n === (COLUMNS[key].bold === "least" ? Math.min(...known) : Math.max(...known));
+	};
+	const mean = (ns: (number | undefined)[]) => {
+		const known = ns.filter((n) => n !== undefined);
+		return known.length ? known.reduce((s, n) => s + n, 0) / known.length : undefined;
+	};
+
+	/** Each runner over the trials it ran, by its number under each column; ranked as a trial's
+	 *  winner is (`outcome`): passed first, then the savings. */
+	const board = $derived(
+		arms
+			.map((arm) => {
+				const runs = rows.flatMap((r) => r.trial.runs.filter((run) => run.arm === arm).map((run) => ({ run, runs: r.trial.runs })));
+				const n: Record<string, number | undefined> = {
+					passed: runs.filter((r) => r.run.verdict?.pass).length / runs.length,
+					...Object.fromEntries(MEANS.map((key) => [key, mean(runs.map((r) => COLUMNS[key].n!(r.run, r.runs)))]))
+				};
+				return { arm, n };
+			})
+			.sort((a, b) => b.n.passed! - a.n.passed! || (b.n.savings ?? 0) - (a.n.savings ?? 0))
+	);
 	const TABS = { leaderboard: "Leaderboard", tasks: "Per task" };
 
 	/** The tab and the metrics shown under every runner are the address
 	 *  (`?tab=tasks&view=price,time`), the best price when absent. */
 	const query = new URLSearchParams(location.search);
 	let tab = $state(query.get("tab") === "tasks" ? "tasks" : "leaderboard");
-	let view = $state(query.get("view")?.split(",").filter((key) => key in SHOWN) ?? ["price"]);
+	let view = $state(query.get("view")?.split(",").filter((key) => METRICS.includes(key)) ?? ["price"]);
 	$effect(() => history.replaceState(null, "", `?${new URLSearchParams({ tab, view: view.join(",") })}`));
-	/** A metric ticked or unticked, the others kept, in `SHOWN`'s order. */
-	const tick = (key: string) =>
-		(view = Object.keys(SHOWN).filter((k) => (k === key) !== view.includes(k)));
+	/** A metric ticked or unticked, the others kept, in `COLUMNS`'s order. */
+	const tick = (key: string) => (view = METRICS.filter((k) => (k === key) !== view.includes(k)));
 	let menu = $state(false);
 
 	/** The cell whose card is open: a best price shows why, returned products each product. A
@@ -100,6 +133,12 @@
 		const low = r.bottom > innerHeight * 0.6;
 		card = { run, key, x: r.right + scrollX, y: (low ? r.top - 4 : r.bottom + 4) + scrollY, low, pinned };
 	};
+	/** A heading's meaning over its ⓘ while hovered or focused, placed on the page as the card is. */
+	let tip = $state<{ text: string; x: number; y: number } | null>(null);
+	const hint = (text: string, icon: Element) => {
+		const r = icon.getBoundingClientRect();
+		tip = { text, x: r.left + r.width / 2 + scrollX, y: r.top - 6 + scrollY };
+	};
 	const page = (url: string) => {
 		const u = new URL(url);
 		return u.hostname.replace(/^www\./, "") + u.pathname;
@@ -107,8 +146,21 @@
 	/** A row's runs side by side, from their ends. */
 	const replay = (trial: Trial) =>
 		`?${trial.runs.map((r) => `run=${encodeURIComponent(r.id)}`).join("&")}&t=end`;
-	const percent = (n: number, of: number) => `${Math.round((100 * n) / of)}%`;
 </script>
+
+{#snippet th(key: string, attrs: HTMLThAttributes = {}, label = COLUMNS[key].label)}
+	{@const text = COLUMNS[key].hint}
+	<th {...attrs}
+		>{label}{#if text}<button
+				class="info"
+				aria-label={text}
+				onmouseenter={(e) => hint(text, e.currentTarget)}
+				onfocus={(e) => hint(text, e.currentTarget)}
+				onmouseleave={() => (tip = null)}
+				onblur={() => (tip = null)}><FontAwesomeIcon icon={faCircleInfo} /></button
+			>{/if}</th
+	>
+{/snippet}
 
 <svelte:window
 	onclick={(e) => {
@@ -133,10 +185,8 @@
 			</a>
 		</div>
 		<h1>Shopping Arena</h1>
-		<p class="tagline">AI shopping agents, compared on real stores.</p>
 		<p>
-			The same shopping prompt goes to several agents on real store sites. Each answer is graded on its products: real, in stock,
-			as asked, at the price it said. The lowest price wins.
+			Compare how agents are able to find the best prices in the shortest amount of time on real prompts.
 		</p>
 	</header>
 
@@ -150,8 +200,10 @@
 					<button class:on={menu} aria-expanded={menu} onclick={() => (menu = !menu)}>View</button>
 					{#if menu}
 						<div class="menu">
-							{#each Object.entries(SHOWN) as [key, { label }] (key)}
-								<label><input type="checkbox" checked={view.includes(key)} onchange={() => tick(key)} />{label}</label>
+							{#each METRICS as key (key)}
+								<label
+									><input type="checkbox" checked={view.includes(key)} onchange={() => tick(key)} />{COLUMNS[key].label}</label
+								>
 							{/each}
 						</div>
 					{/if}
@@ -163,17 +215,21 @@
 			{#if tab === "leaderboard"}
 				<table>
 					<thead>
-						<tr><th>Agent</th><th class="n">Win rate</th><th class="n">Passed</th><th class="n">Avg time</th></tr>
+						<tr>
+							{@render th("agent", { style: "width: 160px" })}
+							{@render th("passed", { class: "n" })}
+							{#each MEANS as key (key)}{@render th(key, { class: "n" }, `Avg ${COLUMNS[key].label.toLowerCase()}`)}{/each}
+						</tr>
 					</thead>
 					<tbody>
 						{#each board as r, i (r.arm)}
 							<tr>
 								<td class="arm" style:--arm="var(--{r.arm})">
-									{ARM_NAMES[r.arm]}{#if i === 0 && r.wins}<FontAwesomeIcon icon={faMedal} />{/if}
+									{ARM_NAMES[r.arm]}{#if i === 0}<FontAwesomeIcon icon={faMedal} />{/if}
 								</td>
-								<td class="n strong">{percent(r.wins, r.trials)}</td>
-								<td class="n">{r.passed} of {r.trials}</td>
-								<td class="n">{clock(r.time)}</td>
+								{#each ["passed", ...MEANS] as key (key)}
+									<td class="n" class:strong={top(key, r.n[key], board.map((b) => b.n[key]))}>{text(key, r.n[key])}</td>
+								{/each}
 							</tr>
 						{/each}
 					</tbody>
@@ -191,20 +247,18 @@
 					</colgroup>
 					<thead>
 						<tr>
-							<th rowspan="2">Prompt</th>
-							<th rowspan="2">Winner</th>
+							{@render th("prompt", { rowspan: 2 })}
+							{@render th("winner", { rowspan: 2 })}
 							{#each view.length ? arms : [] as arm (arm)}
 								<th class="group edge" colspan={view.length}
 									><span class="arm" style:--arm="var(--{arm})">{ARM_NAMES[arm]}</span></th
 								>
 							{/each}
-							<th class="play edge" rowspan="2">Replay</th>
+							{@render th("replay", { class: "play edge", rowspan: 2 })}
 						</tr>
 						<tr>
 							{#each arms as arm (arm)}
-								{#each view as key, i (key)}
-									<th class="n" class:edge={i === 0} title={SHOWN[key].hint}>{SHOWN[key].label}</th>
-								{/each}
+								{#each view as key, i (key)}{@render th(key, { class: ["n", i === 0 && "edge"] })}{/each}
 							{/each}
 						</tr>
 					</thead>
@@ -220,9 +274,10 @@
 								{#each arms as arm (arm)}
 									{@const run = trial.runs.find((r) => r.arm === arm)}
 									{#each view as key, i (key)}
-										{@const scores = trial.runs.map(SHOWN[key].score).filter((s) => s !== null)}
-										{@const value = run ? SHOWN[key].value(run) : "–"}
-										<td class="n" class:edge={i === 0} class:fail={value === "Failed"} class:strong={run && scores.length && SHOWN[key].score(run) === Math.min(...scores)}>
+										{@const n = run && COLUMNS[key].n!(run, trial.runs)}
+										{@const value = run && n === undefined && run.verdict?.pass === false ? "Failed" : text(key, n)}
+										{@const passed = trial.runs.filter((r) => r.verdict?.pass)}
+										<td class="n" class:edge={i === 0} class:fail={value === "Failed"} class:strong={run?.verdict?.pass && top(key, n, passed.map((r) => COLUMNS[key].n!(r, trial.runs)))}>
 										{#if run && (key === "price" ? run.verdict?.detail : key === "returned" && run.verdict?.products?.length)}
 											<button
 												onmouseenter={(e) => !card?.pinned && open(run, key, e.currentTarget, false)}
@@ -244,11 +299,7 @@
 				</table>
 			{/if}
 		</div>
-		{#if tab === "tasks"}
-			<p class="note">
-				{view.map((key) => SHOWN[key].hint).join(" ")}
-			</p>
-		{/if}
+		{#if tip}<div class="tip" role="tooltip" style:left="{tip.x}px" style:top="{tip.y}px">{tip.text}</div>{/if}
 		{#if card}
 			{@const { run } = card}
 			<aside class="card" class:low={card.low} class:pinned={card.pinned} style:left="{card.x}px" style:top="{card.y}px">
@@ -330,18 +381,12 @@
 		font-weight: 600;
 		letter-spacing: -0.025em;
 	}
-	.tagline {
-		margin: 6px 0 12px;
-		font-size: 20px;
-		line-height: 28px;
-		font-weight: 500;
-	}
-	header p:not(.tagline) {
-		margin: 0;
+	header p {
+		margin: 12px 0 0;
 		max-width: 620px;
-		font-size: 16px;
-		line-height: 24px;
-		color: var(--ink-2);
+		font-size: 18px;
+		line-height: 28px;
+		color: var(--ink);
 	}
 	nav,
 	nav span {
@@ -420,7 +465,9 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
+	/* A heading wraps rather than end in "…": its column's width is the cells'. */
 	th {
+		white-space: normal;
 		vertical-align: top;
 		color: var(--ink-3);
 		font-size: 12px;
@@ -456,10 +503,6 @@
 	.tasks .group {
 		padding-bottom: 0;
 		color: var(--ink);
-	}
-	/* A metric's name wraps rather than end in "…": its column's width is fixed. */
-	.tasks tr + tr th {
-		white-space: normal;
 	}
 	.tasks .edge {
 		border-left: 1px solid var(--line);
@@ -512,6 +555,38 @@
 	}
 	td button:hover {
 		text-decoration: underline dotted;
+	}
+	/* A heading's ⓘ, quiet until it is pointed at. */
+	.info {
+		margin-left: 6px;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--ink-3);
+		font-size: 11px;
+		opacity: 0.7;
+		cursor: help;
+		&:hover,
+		&:focus-visible {
+			opacity: 1;
+			color: var(--ink);
+		}
+	}
+	/* Centred over its ⓘ, as claude.ai draws one: a raised surface, a ring and a soft shadow. */
+	.tip {
+		position: absolute;
+		z-index: 5;
+		width: max-content;
+		max-width: 240px;
+		padding: 6px 8px;
+		border-radius: 6px;
+		background: white;
+		box-shadow: 0 0 0 1px var(--line), 0 2px 8px rgb(17 24 39 / 0.12);
+		color: var(--ink);
+		font-size: 13px;
+		line-height: 18px;
+		transform: translate(-50%, -100%);
+		pointer-events: none;
 	}
 	/* Its right edge on the cell's, under it, or over it when `low`. A preview lets the pointer
 	   through; a pinned card is read and clicked. */
@@ -568,11 +643,6 @@
 	}
 	.card > .why:only-child {
 		margin: 0;
-	}
-	.note {
-		margin: 8px 0 0;
-		color: var(--ink-3);
-		font-size: 13px;
 	}
 	.empty {
 		color: var(--ink-3);
