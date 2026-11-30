@@ -5,11 +5,11 @@
 	its heading's hover. A best price, hovered, shows why; returned products, each product.
 -->
 <script lang="ts">
-	import { faCircleInfo, faMedal, faPlay } from "@fortawesome/free-solid-svg-icons";
+	import { faCircleInfo, faPlay } from "@fortawesome/free-solid-svg-icons";
 	import { FontAwesomeIcon } from "@fortawesome/svelte-fontawesome";
 	import type { HTMLThAttributes } from "svelte/elements";
 	import { clock } from "./chat/Timeline.svelte";
-	import { ARM_NAMES, best, latest, outcome, verdictLabel, type Run, type TaskTrials, type Trial } from "./run.ts";
+	import { ARM_NAMES, ARM_SITES, armLogo, best, latest, outcome, verdictLabel, type Run, type TaskTrials, type Trial } from "./run.ts";
 
 	let { tasks }: { tasks: TaskTrials[] } = $props();
 
@@ -19,6 +19,8 @@
 			return { task, trial, result: outcome(trial.runs) };
 		})
 	);
+	/** The first three places of the leaderboard, by rank. */
+	const MEDALS = ["🥇", "🥈", "🥉"];
 	/** The runners in a fixed order, those with a run on the page only. */
 	const arms = $derived(
 		Object.keys(ARM_NAMES).filter((arm) => rows.some((r) => r.trial.runs.some((run) => run.arm === arm)))
@@ -222,8 +224,10 @@
 					<tbody>
 						{#each board as r, i (r.arm)}
 							<tr>
-								<td class="arm" style:--arm="var(--{r.arm})">
-									{ARM_NAMES[r.arm]}{#if i === 0}<FontAwesomeIcon icon={faMedal} />{/if}
+								<td>
+									<a class="arm" href={ARM_SITES[r.arm]?.url} target="_blank" rel="noreferrer" style:--logo={armLogo(r.arm)}
+										>{ARM_NAMES[r.arm]}</a
+									>{#if MEDALS[i]}<span class="medal" title="{i + 1}{["st", "nd", "rd"][i]} place">{MEDALS[i]}</span>{/if}
 								</td>
 								{#each ["passed", ...MEANS] as key (key)}
 									<td class="n" class:strong={top(key, r.n[key], board.map((b) => b.n[key]))}>{text(key, r.n[key])}</td>
@@ -248,7 +252,7 @@
 							{@render th("winner", { rowspan: 2 })}
 							{#each view.length ? arms : [] as arm (arm)}
 								<th class="group edge" colspan={view.length}
-									><span class="arm" style:--arm="var(--{arm})">{ARM_NAMES[arm]}</span></th
+									><a class="arm" href={ARM_SITES[arm]?.url} target="_blank" rel="noreferrer" style:--logo={armLogo(arm)}>{ARM_NAMES[arm]}</a></th
 								>
 							{/each}
 						</tr>
@@ -304,7 +308,7 @@
 					<p class="why">{run.verdict?.detail}</p>
 				{:else}
 					<header>
-						<strong class="arm" style:--arm="var(--{run.arm})">{ARM_NAMES[run.arm]}</strong>
+						<strong class="arm" style:--logo={armLogo(run.arm)}>{ARM_NAMES[run.arm]}</strong>
 						<span>{verdictLabel(run)}</span>
 					</header>
 					{#each run.verdict?.products ?? [] as p (p.url)}
@@ -522,23 +526,29 @@
 	.fail {
 		color: var(--fail);
 	}
-	/* A runner's name after its dot, in its colour, `--arm`. */
+	/* A runner's name after its logo, `--logo`; a link to its site. */
 	.arm::before {
 		content: "";
 		display: inline-block;
-		width: 8px;
-		height: 8px;
+		width: 16px;
+		height: 16px;
 		margin-right: 8px;
-		border-radius: 50%;
-		background: var(--arm);
-		vertical-align: 1px;
+		border-radius: 4px;
+		background: var(--logo) center / contain no-repeat;
+		vertical-align: -3px;
 	}
-	td.arm {
+	a.arm {
+		color: inherit;
+		text-decoration: none;
+	}
+	a.arm:hover {
+		text-decoration: underline;
+	}
+	td:has(> a.arm) {
 		font-weight: 600;
-		:global(svg) {
-			margin-left: 8px;
-			color: var(--arm);
-		}
+	}
+	.medal {
+		margin-left: 8px;
 	}
 	tbody tr:hover {
 		background: rgb(17 24 39 / 0.02);

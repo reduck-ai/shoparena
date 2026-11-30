@@ -22,6 +22,8 @@
 	import Timeline, { clock } from "./chat/Timeline.svelte";
 	import {
 		ARM_NAMES,
+		ARM_SITES,
+		armLogo,
 		best,
 		modelName,
 		verdictLabel,
@@ -105,7 +107,7 @@
 				{:else}
 				<header>
 					<span>
-						<strong class="arm" style:--arm="var(--{run.arm})">{ARM_NAMES[run.arm]}</strong>
+						<a class="arm" href={ARM_SITES[run.arm]?.url} target="_blank" rel="noreferrer" style:--logo={armLogo(run.arm)}><strong>{ARM_NAMES[run.arm]}</strong></a>
 						<span class="model">· {run.session.models.map(modelName).join(", ")}</span>					</span>
 					<span class="actions">
 						{#if done && closed.has(run.id)}
@@ -269,16 +271,23 @@
 		font-weight: 700;
 		font-variant-numeric: tabular-nums;
 	}
-	/* A dot in the tool's colour, `--arm`, the one it has on the home page. */
+	/* A runner's name after its logo, `--logo`; a link to its site. */
 	.arm::before {
 		content: "";
 		display: inline-block;
-		width: 8px;
-		height: 8px;
+		width: 16px;
+		height: 16px;
 		margin-right: 8px;
-		border-radius: 50%;
-		background: var(--arm);
-		vertical-align: 1px;
+		border-radius: 4px;
+		background: var(--logo) center / contain no-repeat;
+		vertical-align: -3px;
+	}
+	a.arm {
+		color: inherit;
+		text-decoration: none;
+	}
+	a.arm:hover {
+		text-decoration: underline;
 	}
 	.model {
 		color: #7b7a74;

@@ -36,6 +36,18 @@ export const ARM_NAMES: Record<string, string> = {
 	muse: "Muse"
 };
 
+/** Each arm's own site and the logo its name is shown with, from `public/logos/`. The two Claude
+ *  arms share Claude's logo; Reduck's goes to the site of the tool it is given. */
+export const ARM_SITES: Record<string, { url: string; logo: string }> = {
+	reduck: { url: "https://reduck.ai", logo: "claude.png" },
+	chrome: { url: "https://claude.ai", logo: "claude.png" },
+	shopduck: { url: "https://shopduck.ai", logo: "shopduck.svg" },
+	muse: { url: "https://muse.ai", logo: "muse.svg" }
+};
+
+/** An arm's logo as the `--logo` a `.arm` draws before its name. */
+export const armLogo = (arm: string) => `url(./logos/${ARM_SITES[arm]?.logo})`;
+
 /** A verdict as shown: how many of its products are ok when it has some, else passed or failed. */
 export function verdictLabel(run: Run): string {
 	const v = run.verdict;
