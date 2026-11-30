@@ -8,7 +8,7 @@
 	import { faMedal, faPlay } from "@fortawesome/free-solid-svg-icons";
 	import { FontAwesomeIcon } from "@fortawesome/svelte-fontawesome";
 	import { clock } from "./chat/Timeline.svelte";
-	import { ARM_NAMES, best, found, latest, outcome, verdictLabel, type Run, type TaskTrials, type Trial } from "./run.ts";
+	import { ARM_NAMES, best, latest, outcome, verdictLabel, type Run, type TaskTrials, type Trial } from "./run.ts";
 
 	let { tasks }: { tasks: TaskTrials[] } = $props();
 
@@ -39,18 +39,39 @@
 			.sort((a, b) => b.wins - a.wins || b.wins / b.trials - a.wins / a.trials)
 	);
 
-	/** What a runner's cell on Per task shows: its best price or its time. `score` is what the row's
-	 *  best is the lowest of, null for a run that has none: only a run that passed is fastest. */
-	const SHOWN: Record<string, { label: string; value: (run: Run) => string; score: (run: Run) => number | null }> = {
+	/** What a runner's cell on Per task shows, and what `hint` says of it under the table. `score`
+	 *  is what the row's best is the lowest of, null for a run that has none: only a run that
+	 *  passed is fastest. */
+	const SHOWN: Record<
+		string,
+		{ label: string; hint: string; value: (run: Run) => string; score: (run: Run) => number | null }
+	> = {
 		price: {
-			label: "Price",
+			label: "Best price",
+			hint: "The lowest price among the products that are in stock and fit the ask.",
 			value: (run) => best(run)?.toFixed(2) ?? (run.verdict?.pass === false ? "failed" : "–"),
 			score: best
 		},
 		time: {
 			label: "Time",
+			hint: "From the ask to the answer. In bold, the fastest run that passed.",
 			value: (run) => clock(run.wallMs),
 			score: (run) => (run.verdict?.pass ? run.wallMs : null)
+		},
+		products: {
+			label: "Products",
+			hint: "Seen → relevant → shown: the products the agent read, those that fit the ask, those its answer gives. In bold, the most relevant.",
+			value: (run) =>
+				run.verdict?.seen === undefined
+					? "–"
+					: `${run.verdict.seen} → ${run.verdict.relevant ?? "?"} → ${run.verdict.products?.length ?? "?"}`,
+			score: (run) => (run.verdict?.relevant === undefined ? null : -run.verdict.relevant)
+		},
+		calls: {
+			label: "Calls",
+			hint: "Tool calls, and those that brought nothing new. In bold, the least wasted.",
+			value: (run) => (run.verdict?.wasted === undefined ? "–" : `${run.calls ?? "?"} · ${run.verdict.wasted} wasted`),
+			score: (run) => (run.verdict?.wasted === undefined || !run.calls ? null : run.verdict.wasted / run.calls)
 		}
 	};
 	const TABS = { leaderboard: "Leaderboard", tasks: "Per task" };
@@ -191,7 +212,7 @@
 				</table>
 			{/if}
 		</div>
-		{#if tab === "tasks" && show === "price"}<p class="note">Price: the lowest price among the products that are in stock and fit the ask. Hover a cell for its products and why.</p>{/if}
+		{#if tab === "tasks"}<p class="note">{SHOWN[show].hint} Hover a cell for its products and why.</p>{/if}
 		{#if card}
 			{@const { run } = card}
 			<aside class="card" class:low={card.low} class:pinned={card.pinned} style:left="{card.x}px" style:top="{card.y}px">
@@ -199,7 +220,6 @@
 					<strong class="arm" style:--arm="var(--{run.arm})">{ARM_NAMES[run.arm]}</strong>
 					<span>{verdictLabel(run)} · {clock(run.wallMs)}</span>
 				</header>
-				{#if found(run)}<p class="found">{found(run)}</p>{/if}
 				{#each run.verdict?.products ?? [] as p (p.url)}
 					<a class="product" class:off={!p.ok} href={p.url} target="_blank" rel="noreferrer">
 						<span>{p.ok ? "✓" : "✗"}</span>
@@ -462,10 +482,6 @@
 		margin: 2px 0 6px 22px;
 		color: var(--ink-2);
 		line-height: 18px;
-	}
-	.found {
-		margin: -4px 0 8px;
-		color: var(--ink-2);
 	}
 	.card > .why:last-child {
 		margin: 8px 0 0;
