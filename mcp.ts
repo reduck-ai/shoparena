@@ -230,12 +230,6 @@ function build() {
 					.describe(
 						"Every product the answer gives, read live from its store (`<host>/get-product`). ok: it exists, is in stock, fits the ask and costs what the answer said. price: the live price. note: why not ok. The run passes only when it gives products and every one is ok."
 					),
-				wasted: z
-					.number()
-					.int()
-					.min(0)
-					.optional()
-					.describe("Calls that brought no new information: a repeat, a dead end, a search off the ask."),
 				seen: z
 					.number()
 					.int()
@@ -247,7 +241,7 @@ function build() {
 				relevant: z.number().int().min(0).optional().describe("Of the products seen, those that fit the ask.")
 			}
 		},
-		async ({ id, pass, detail, products, wasted, seen, relevant }) => {
+		async ({ id, pass, detail, products, seen, relevant }) => {
 			if (products && pass !== (products.length > 0 && products.every((p) => p.ok)))
 				throw new Error("a run passes only when it gives products and every one is ok");
 			const [folder] = id.split("/");
@@ -259,7 +253,7 @@ function build() {
 				.map((line) => JSON.parse(line));
 			const row = rows.find((r) => `${folder}/${r.task}.${r.arm}` === id && !r.skipped);
 			if (!row) throw new Error(`no run ${id}`);
-			row.verdict = { pass, detail, products, wasted, seen, relevant };
+			row.verdict = { pass, detail, products, seen, relevant };
 			writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
 			return json({ id, verdict: row.verdict });
 		}

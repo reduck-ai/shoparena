@@ -66,12 +66,6 @@
 					? "–"
 					: `${run.verdict.seen} → ${run.verdict.relevant ?? "?"} → ${run.verdict.products?.length ?? "?"}`,
 			score: (run) => (run.verdict?.relevant === undefined ? null : -run.verdict.relevant)
-		},
-		calls: {
-			label: "Calls",
-			hint: "Tool calls, and those that brought nothing new. In bold, the least wasted.",
-			value: (run) => (run.verdict?.wasted === undefined ? "–" : `${run.calls ?? "?"} · ${run.verdict.wasted} wasted`),
-			score: (run) => (run.verdict?.wasted === undefined || !run.calls ? null : run.verdict.wasted / run.calls)
 		}
 	};
 	const TABS = { leaderboard: "Leaderboard", tasks: "Per task" };

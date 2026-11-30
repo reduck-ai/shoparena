@@ -20,15 +20,13 @@ export type Runner = ((prompt: string, signal: AbortSignal) => Promise<Session>)
 };
 /** Whether a run succeeded, and why. `products` are those its answer gives, each read live from
  *  its store: `ok` when it exists, is in stock, fits the ask and costs what the answer said, so
- *  the run passes only when it gives some and every one is ok. `wasted` counts the calls that
- *  brought nothing new: a fast run that looked at little loses on price, a slow one on waste.
- *  `seen` counts the products the agent read, and `relevant` those of them that fit the ask: how
- *  widely it looked, beside how well it chose (`products`). */
+ *  the run passes only when it gives some and every one is ok. `seen` counts the products the
+ *  agent read, and `relevant` those of them that fit the ask: how widely it looked, beside how
+ *  well it chose (`products`). */
 export type Verdict = {
 	pass: boolean;
 	detail: string;
 	products?: { url: string; price: number | null; ok: boolean; note?: string }[];
-	wasted?: number;
 	seen?: number;
 	relevant?: number;
 };
