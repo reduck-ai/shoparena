@@ -39,7 +39,7 @@
 		}
 	> = {
 		prompt: { label: "Prompt" },
-		winner: { label: "Winner", hint: "The cheapest agent that passed. On a tie, the fastest." },
+		winner: { label: "Winner", hint: "The cheapest agent that passed. On a tie, the fastest. Click it to replay." },
 		agent: { label: "Agent" },
 		passed: {
 			label: "Passed",
@@ -78,9 +78,7 @@
 			hint: "Products in its answer.",
 			n: (run) => run.verdict?.products?.length,
 			bold: "most"
-		},
-		replay: { label: "Replay" }
-	};
+		}	};
 	const METRICS = Object.keys(COLUMNS).filter((key) => COLUMNS[key].n);
 	/** The metrics a runner's mean says something of: best prices of other products do not add up. */
 	const MEANS = METRICS.filter((key) => key !== "price");
@@ -238,12 +236,11 @@
 				<!-- Every column but Prompt has its width: a column added widens the table, which then
 				     scrolls in its box once Prompt is at its least. -->
 				{@const n = arms.length * view.length}
-				<table class="tasks" style:min-width="{320 + 140 + 128 * n + 64}px">
+				<table class="tasks" style:min-width="{320 + 140 + 128 * n}px">
 					<colgroup>
 						<col />
 						<col style:width="140px" />
 						{#each { length: n }, i (i)}<col style:width="128px" />{/each}
-						<col style:width="64px" />
 					</colgroup>
 					<thead>
 						<tr>
@@ -254,7 +251,6 @@
 									><span class="arm" style:--arm="var(--{arm})">{ARM_NAMES[arm]}</span></th
 								>
 							{/each}
-							{@render th("replay", { class: "play edge", rowspan: 2 })}
 						</tr>
 						<tr>
 							{#each arms as arm (arm)}
@@ -267,9 +263,11 @@
 							<tr>
 								<td title={trial.runs[0].prompt}>{trial.runs[0].prompt}</td>
 								<td class:muted={!result.winner} title={result.text}>
-									{#if result.winner}
-										<span class="arm" style:--arm="var(--{result.winner.arm})">{ARM_NAMES[result.winner.arm]}</span>
-									{:else}{result.text}{/if}
+									<a class="replay" href={replay(trial)}
+										><span>{result.winner ? ARM_NAMES[result.winner.arm] : result.text}</span><FontAwesomeIcon
+											icon={faPlay}
+										/></a
+									>
 								</td>
 								{#each arms as arm (arm)}
 									{@const run = trial.runs.find((r) => r.arm === arm)}
@@ -292,7 +290,6 @@
 										</td>
 									{/each}
 								{/each}
-								<td class="play edge"><a href={replay(trial)} aria-label="Replay"><FontAwesomeIcon icon={faPlay} /></a></td>
 							</tr>
 						{/each}
 					</tbody>
@@ -476,23 +473,26 @@
 	td {
 		border-top: 1px solid var(--line);
 	}
-	/* Replay: a narrow last column, its link quiet until its row is hovered. */
-	.tasks .play {
-		width: 64px;
-		padding: 0;
-		text-align: center;
+	/* The winner opens the replay: its ▶ at the cell's right edge, the same on every row, the name
+	   cut before it; quiet until its row is hovered. */
+	.replay {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		color: inherit;
+		text-decoration: none;
+		span {
+			flex: 1;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+		:global(svg) {
+			flex-shrink: 0;
+			font-size: 10px;
+			color: var(--ink-3);
+		}
 	}
-	.tasks th.play {
-		padding-top: 10px;
-	}
-	.play a {
-		display: block;
-		padding: 10px 0;
-		color: var(--ink-3);
-		font-size: 11px;
-	}
-	tr:hover .play a,
-	.play a:hover {
+	tr:hover .replay :global(svg) {
 		color: var(--ink);
 	}
 	/* A runner's name over its columns, a line at the left of each runner's first. */
