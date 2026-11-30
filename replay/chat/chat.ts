@@ -82,7 +82,7 @@ export function label(step: ToolStep): string {
 		const names = [...new Set(scripts.map((s) => `${s.host}/${s.slug}`))];
 		return `${name} ${names.join(", ")}${scripts.length > 1 ? ` ×${scripts.length}` : ""}`;
 	}
-	const detail = ["description", "url", "query", "action", "command", "skill", "host"]
+	const detail = ["description", "title", "url", "query", "action", "command", "skill", "host"]
 		.map((k) => input[k])
 		.find((v) => typeof v === "string");
 	return detail ? `${name} · ${detail}` : name;

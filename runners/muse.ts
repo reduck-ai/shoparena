@@ -5,25 +5,34 @@
  * reply), and `get_activity` reads what Muse did for it.
  *
  * The conversation is Muse's own, step for step: each message and card it posted is a text step,
- * and each step of its activity (its tool calls, and those of the browser agent it launched) is a
- * tool step, with Muse's report as its result and the screenshots its browser kept as its images.
+ * the web pages it cited listed under it, and each step of its activity (its tool calls, and those of
+ * the browser agent it launched) is a tool step, with the step as Muse records it as its input,
+ * Muse's report as its result and the screenshots its browser kept as its images.
  * A report is written by Muse's model: it can claim more than the step did. Muse shows no token
  * count and no cost.
  */
 import type { Step } from "../replay/chat/chat.ts";
 import { reduck, type Runner } from "../task.ts";
 
-type Posted = { role: string | null; type: string; kind: string | null; text: string | null; createdAt: string };
+type Posted = {
+	role: string | null;
+	type: string;
+	kind: string | null;
+	text: string | null;
+	createdAt: string;
+	sources: { title: string | null; url: string }[];
+};
 type Action = {
 	agent_depth: number;
 	created_at: string | null;
-	id: string;
-	kind: string | null;
 	status: string | null;
-	title: string | null;
 	report: string | null;
 	screenshots: { mediaType: string; data: string }[];
+	[field: string]: unknown;
 };
+
+/** A message as Muse showed it: its text, then the web pages it cited. */
+const said = (m: Posted) => [m.text, ...m.sources.map((s) => `- [${s.title ?? s.url}](${s.url})`)].join("\n");
 
 /** Muse recalls its past chats and memory, so a trial starts from a reset account: once per
  *  `pnpm bench` call, before its first Muse run. The runs of one trial then share what Muse
@@ -50,17 +59,17 @@ async function read(chat_id: string, signal: AbortSignal) {
 	);
 	const actions: Action[] = activity.tasks.flatMap((t: { steps: Action[] }) => t.steps);
 	const steps: Step[] = [
-		...shown.map((m): Step => ({ kind: "text", at: m.createdAt, text: m.text! })),
+		...shown.map((m): Step => ({ kind: "text", at: m.createdAt, text: said(m) })),
 		...actions.map(
-			(a): Step => ({
+			({ report, screenshots, ...input }): Step => ({
 				kind: "tool",
-				at: a.created_at ?? asked.createdAt,
-				end: a.created_at,
-				tool: a.agent_depth ? "muse-browser" : "muse",
-				input: { description: a.title, kind: a.kind, id: a.id },
-				error: !/^success$/i.test(a.status ?? ""),
-				result: a.report ?? "",
-				images: a.screenshots
+				at: input.created_at ?? asked.createdAt,
+				end: input.created_at,
+				tool: input.agent_depth ? "muse-browser" : "muse",
+				input,
+				error: !/^success$/i.test(input.status ?? ""),
+				result: report ?? "",
+				images: screenshots
 			})
 		)
 	].sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
@@ -69,7 +78,7 @@ async function read(chat_id: string, signal: AbortSignal) {
 	// chat is read some time after Muse's last message.
 	const start = asked.createdAt;
 	const end = shown.at(-1)?.createdAt ?? start;
-	const answer = shown.map((m) => m.text).join("\n\n");
+	const answer = shown.map(said).join("\n\n");
 	return {
 		id: chat_id,
 		path: `https://muse.ai/thread/${chat_id}`,
