@@ -30,7 +30,7 @@ const sendCurrentRdVid = (event: CaptureResult | null): CaptureResult | null => 
 // Visits of the published site go to reduck.ai's PostHog project (same key and options as the
 // app), told apart by `$host`. Only there: `pnpm serve` serves the runs of this
 // machine, and a local `vite preview` is not a visit. Loaded after the page, off its critical path.
-if (import.meta.env.PROD && window.location.hostname === "shopping-arena.reduck.ai") {
+if (import.meta.env.PROD && window.location.hostname === "shoparena.reduck.ai") {
 	void import("posthog-js").then(({ posthog }) => {
 		posthog.init("phc_xxcVuOqPu8oN5GwIB5C89jOvU4wtHdngdA5U3pCS3ig", {
 			api_host: "https://eu.i.posthog.com",

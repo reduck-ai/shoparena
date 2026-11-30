@@ -5,7 +5,7 @@
 	"description": "Benchmark AI shopping agents (ShopDuck, Muse) on real stores, each task a prompt plus an optional check, read their Claude Code sessions over MCP, and replay them side by side",
 	"license": "MIT",
 	"repository": "github:reduck-ai/shopping-arena",
-	"homepage": "https://shopping-arena.reduck.ai",
+	"homepage": "https://shoparena.reduck.ai",
 	"packageManager": "pnpm@10.34.5",
 	"engines": {
 		"node": ">=22.18"

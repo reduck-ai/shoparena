@@ -182,7 +182,7 @@
 				GitHub
 			</a>
 		</div>
-		<h1>Shopping Arena</h1>
+		<h1>ShopArena</h1>
 		<p>
 			Compare how agents are able to find the best prices in the shortest amount of time on real prompts.
 		</p>
