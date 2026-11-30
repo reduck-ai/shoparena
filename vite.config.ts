@@ -35,7 +35,7 @@ const data: Plugin = {
 	}
 };
 
-// A relative base: the site is served from a subpath (GitHub Pages, /shopping-arena/).
+// A relative base: the site is served from a subpath (GitHub Pages, /shoparena/).
 export default defineConfig({
 	root: "replay",
 	base: "./",

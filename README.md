@@ -70,7 +70,7 @@ pnpm check                                                   # svelte-check: the
 
   ```sh
   pnpm mcp        # http://127.0.0.1:7802/mcp, starts again when its code changes
-  claude mcp add --transport http shopping-arena http://127.0.0.1:7802/mcp
+  claude mcp add --transport http shoparena http://127.0.0.1:7802/mcp
   ```
 
   `list_runs`, `read_session` and `read_step`, `dump_sessions` (several, whole to one file, images left out), `grep` (every match in several, links by default, with the raw text around it), `set_verdict` (a run's verdict), and `list_sessions` for any other Claude Code session.

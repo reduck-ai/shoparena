@@ -3,7 +3,7 @@
  * several to a file, and set its verdict. It also reads any Claude Code session (`session.ts`).
  *
  *   pnpm mcp        # serves http://127.0.0.1:7802/mcp, and starts again when a file it imports changes
- *   claude mcp add --transport http shopping-arena http://127.0.0.1:7802/mcp
+ *   claude mcp add --transport http shoparena http://127.0.0.1:7802/mcp
  *
  * A request gets a server of its own and no session is kept, so a client's connection outlives
  * a restart.
@@ -47,7 +47,7 @@ function open(id: string, dir: string): { id: string; steps: Step[] } {
 }
 
 function build() {
-	const server = new McpServer({ name: "shopping-arena", version: "0.3.0" });
+	const server = new McpServer({ name: "shoparena", version: "0.3.0" });
 	server.registerTool(
 		"list_sessions",
 		{
@@ -282,4 +282,4 @@ createServer(async (req, res) => {
 	res.on("close", () => void transport.close().then(() => server.close()));
 	await server.connect(transport);
 	await transport.handleRequest(req, res);
-}).listen(PORT, "127.0.0.1", () => console.error(`shopping-arena MCP: http://127.0.0.1:${PORT}/mcp`));
+}).listen(PORT, "127.0.0.1", () => console.error(`shoparena MCP: http://127.0.0.1:${PORT}/mcp`));

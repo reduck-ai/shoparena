@@ -172,7 +172,7 @@
 	<header>
 		<div class="top">
 			<a class="by" href="https://reduck.ai">by <img src="./reduck.png" alt="Reduck" /></a>
-			<a class="github" href="https://github.com/reduck-ai/shopping-arena">
+			<a class="github" href="https://github.com/reduck-ai/shoparena">
 				<!-- GitHub's mark (primer/octicons, mark-github-16). -->
 				<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true">
 					<path
