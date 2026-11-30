@@ -42,14 +42,19 @@ let reset: Promise<unknown> | undefined;
 /** A chat as a run, read from Muse alone: so a run whose question went through is recorded again
  *  from its chat id, until the next reset deletes the chat. */
 async function read(chat_id: string, signal: AbortSignal) {
-	let chat = await reduck("reduck/muse.ai/get_chat", { chat_id });
-	while (chat.chat.status !== "completed") {
+	let chat, activity;
+	for (;;) {
+		chat = await reduck("reduck/muse.ai/get_chat", { chat_id });
+		// Muse marks the chat completed between two replies while a task of it goes on: a task still
+		// pending is an answer still to come.
+		if (chat.chat.status === "completed") {
+			activity = await reduck("reduck/muse.ai/get_activity", { chat_id });
+			if (!activity.tasks.some((t: { status: string | null }) => t.status === "pending")) break;
+		}
 		// A run past its time stops reading: the next run's Muse scripts would run beside it.
 		signal.throwIfAborted();
 		await new Promise((done) => setTimeout(done, 15_000));
-		chat = await reduck("reduck/muse.ai/get_chat", { chat_id });
 	}
-	const activity = await reduck("reduck/muse.ai/get_activity", { chat_id });
 
 	// The answer is what Muse showed, its cards included: it can put the link asked for in a card
 	// and not in its text. The card of a browser task is the task's title, not an answer.
