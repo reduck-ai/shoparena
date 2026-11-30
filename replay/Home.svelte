@@ -5,7 +5,7 @@
 	its heading's hover. A best price, hovered, shows why; returned products, each product.
 -->
 <script lang="ts">
-	import { faCircleInfo, faPlay } from "@fortawesome/free-solid-svg-icons";
+	import { faArrowDownWideShort, faChevronDown, faChevronUp, faCircleInfo, faPlay, faTableColumns } from "@fortawesome/free-solid-svg-icons";
 	import { FontAwesomeIcon } from "@fortawesome/svelte-fontawesome";
 	import type { HTMLThAttributes } from "svelte/elements";
 	import { clock } from "./chat/Timeline.svelte";
@@ -26,6 +26,12 @@
 		Object.keys(ARM_NAMES).filter((arm) => rows.some((r) => r.trial.runs.some((run) => run.arm === arm)))
 	);
 	const share = (n: number) => `${Math.round(100 * n)}%`;
+	/** A run's best price and the most expensive agent's: none without two prices. */
+	const against = (run: Run, runs: Run[]) => {
+		const price = best(run);
+		const prices = runs.flatMap((r) => best(r) ?? []);
+		return price === null || prices.length < 2 ? undefined : { price, max: Math.max(...prices) };
+	};
 	/** Every column of both tables, defined once: its heading, and what it means when that is not
 	 *  obvious, the hover of the heading's ⓘ. A runner's metric has `n`, its number for a run among
 	 *  its trial's `runs` (undefined: none). `text` shows a number, one decimal by default; `bold` is which way the best goes: among a row's runs that
@@ -57,14 +63,23 @@
 			bold: "least"
 		},
 		savings: {
-			label: "Savings",
-			hint: "How much cheaper than the most expensive agent.",
+			label: "Savings %",
+			hint: "How much cheaper than the most expensive agent, in percent.",
 			n: (run, runs) => {
-				const price = best(run);
-				const prices = runs.flatMap((r) => best(r) ?? []);
-				return price === null || prices.length < 2 ? undefined : 1 - price / Math.max(...prices);
+				const p = against(run, runs);
+				return p && 1 - p.price / p.max;
 			},
 			text: share,
+			bold: "most"
+		},
+		saved: {
+			label: "Savings",
+			hint: "How much cheaper than the most expensive agent, in the task's currency.",
+			n: (run, runs) => {
+				const p = against(run, runs);
+				return p && p.max - p.price;
+			},
+			text: (n) => n.toFixed(2),
 			bold: "most"
 		},
 		time: { label: "Time", hint: "From the question to the answer.", n: (run) => run.wallMs, text: clock, bold: "least" },
@@ -82,8 +97,9 @@
 			bold: "most"
 		}	};
 	const METRICS = Object.keys(COLUMNS).filter((key) => COLUMNS[key].n);
-	/** The metrics a runner's mean says something of: best prices of other products do not add up. */
-	const MEANS = METRICS.filter((key) => key !== "price");
+	/** The metrics a runner's mean says something of: prices of other products, in other
+	 *  currencies, do not add up. */
+	const MEANS = METRICS.filter((key) => key !== "price" && key !== "saved");
 	const text = (key: string, n: number | undefined) =>
 		n === undefined ? "–" : (COLUMNS[key].text ?? ((n) => String(Math.round(10 * n) / 10)))(n);
 	/** Whether `n` is the best of the numbers under its column, its `bold` way: none is for no number. */
@@ -113,15 +129,44 @@
 	);
 	const TABS = { leaderboard: "Leaderboard", tasks: "Per task" };
 
-	/** The tab and the metrics shown under every runner are the address
-	 *  (`?tab=tasks&view=price,time`), the best price when absent. */
-	const query = new URLSearchParams(location.search);
+	/** The tab, the metrics shown under every runner and the metric Per task is sorted by are the
+	 *  address (`?tab=tasks&view=price,time&sort=-savings`, `-` for the most first), the best price
+	 *  when absent. The browser keeps it for a visit without one. */
+	const query = new URLSearchParams(location.search || (localStorage.getItem("query") ?? ""));
 	let tab = $state(query.get("tab") === "tasks" ? "tasks" : "leaderboard");
 	let view = $state(query.get("view")?.split(",").filter((key) => METRICS.includes(key)) ?? ["price"]);
-	$effect(() => history.replaceState(null, "", `?${new URLSearchParams({ tab, view: view.join(",") })}`));
+	const asked = query.get("sort") ?? "";
+	let sort = $state(METRICS.includes(asked.replace(/^-/, "")) ? asked : "");
+	$effect(() => {
+		const q = `?${new URLSearchParams({ tab, view: view.join(","), ...(sort && { sort }) })}`;
+		history.replaceState(null, "", q);
+		localStorage.setItem("query", q);
+	});
+	const by = $derived(sort.replace(/^-/, ""));
+	const desc = $derived(sort.startsWith("-"));
+	/** A metric's turn of the order, as geo's tables do it: its best first, the other way, then off. */
+	const sortBy = (key: string) => {
+		const first = COLUMNS[key].bold === "least" ? key : `-${key}`;
+		sort = sort === first ? (desc ? key : `-${key}`) : by === key ? "" : first;
+	};
+	/** Per task's rows by `sort`, each by its bold number, the best among its runs that passed: one
+	 *  number a row, however many runners. Those without one last. */
+	const sorted = $derived.by(() => {
+		const column = COLUMNS[by];
+		if (!column) return rows;
+		const n = ({ trial }: (typeof rows)[number]) => {
+			const ns = trial.runs.filter((r) => r.verdict?.pass).flatMap((r) => column.n!(r, trial.runs) ?? []);
+			return ns.length ? (column.bold === "least" ? Math.min(...ns) : Math.max(...ns)) : undefined;
+		};
+		return rows.toSorted((a, b) => {
+			const [x, y] = [n(a), n(b)];
+			return x === undefined ? Number(y !== undefined) : y === undefined ? -1 : desc ? y - x : x - y;
+		});
+	});
 	/** A metric ticked or unticked, the others kept, in `COLUMNS`'s order. */
 	const tick = (key: string) => (view = METRICS.filter((k) => (k === key) !== view.includes(k)));
-	let menu = $state(false);
+	/** The menu open over the table, View's or Sort's. */
+	let menu = $state<"View" | "Sort" | null>(null);
 
 	/** The cell whose card is open: a best price shows why, returned products each product. A
 	 *  preview while its cell is hovered, pinned once it is clicked, until a click elsewhere or
@@ -148,10 +193,17 @@
 		`?${trial.runs.map((r) => `run=${encodeURIComponent(r.id)}`).join("&")}&t=end`;
 </script>
 
-{#snippet th(key: string, attrs: HTMLThAttributes = {}, label = COLUMNS[key].label)}
+<!-- The direction of the order, on its metric only. -->
+{#snippet arrow(key: string)}
+	{#if by === key}{#key desc}<FontAwesomeIcon icon={desc ? faChevronDown : faChevronUp} />{/key}{/if}
+{/snippet}
+
+{#snippet th(key: string, attrs: HTMLThAttributes = {}, label = COLUMNS[key].label, sorts = false)}
 	{@const text = COLUMNS[key].hint}
-	<th {...attrs}
-		>{label}{#if text}<button
+	<th {...attrs} aria-sort={sorts && by === key ? (desc ? "descending" : "ascending") : undefined}
+		>{#if sorts}<button class="sort" onclick={() => sortBy(key)}
+				>{label}{@render arrow(key)}</button
+			>{:else}{label}{/if}{#if text}<button
 				class="info"
 				aria-label={text}
 				onmouseenter={(e) => hint(text, e.currentTarget)}
@@ -165,7 +217,8 @@
 <svelte:window
 	onclick={(e) => {
 		if (!(e.target as Element).closest(".card")) card = null;
-		if (!(e.target as Element).closest(".view")) menu = false;
+		// The path, not `closest`: a click in a menu may redraw it, and its target with it.
+			if (!e.composedPath().some((el) => (el as Element).classList?.contains("view"))) menu = null;
 	}}
 	onkeydown={(e) => e.key === "Escape" && (card = null)}
 />
@@ -197,14 +250,33 @@
 			{/each}
 			{#if tab === "tasks"}
 				<span class="view">
-					<button class:on={menu} aria-expanded={menu} onclick={() => (menu = !menu)}>View</button>
-					{#if menu}
+					{#each [["View", faTableColumns], ["Sort", faArrowDownWideShort]] as const as [name, icon] (name)}
+						<button
+							class:on={menu === name}
+							class:sorted={name === "Sort" && by}
+							aria-label={name}
+							title={name}
+							aria-expanded={menu === name}
+							onclick={() => (menu = menu === name ? null : name)}><FontAwesomeIcon {icon} /></button
+						>
+					{/each}
+					{#if menu === "View"}
 						<div class="menu">
 							{#each METRICS as key (key)}
 								<label
 									><input type="checkbox" checked={view.includes(key)} onchange={() => tick(key)} />{COLUMNS[key].label}</label
 								>
 							{/each}
+						</div>
+					{:else if menu === "Sort"}
+						<!-- Each metric shown, the order's with its direction. A click is its heading's. -->
+						<div class="menu">
+							{#each view as key (key)}
+								<button class:on={by === key} onclick={() => sortBy(key)}
+									>{COLUMNS[key].label}{@render arrow(key)}</button
+								>
+							{/each}
+							{#if by}<button class="reset" onclick={() => (sort = "")}>↺ Reset</button>{/if}
 						</div>
 					{/if}
 				</span>
@@ -258,12 +330,12 @@
 						</tr>
 						<tr>
 							{#each arms as arm (arm)}
-								{#each view as key, i (key)}{@render th(key, { class: ["n", i === 0 && "edge"] })}{/each}
+								{#each view as key, i (key)}{@render th(key, { class: ["n", i === 0 && "edge"] }, undefined, true)}{/each}
 							{/each}
 						</tr>
 					</thead>
 					<tbody>
-						{#each rows as { task, trial, result } (task.id)}
+						{#each sorted as { task, trial, result } (task.id)}
 							<tr>
 								<td title={trial.runs[0].prompt}>{trial.runs[0].prompt}</td>
 								<td class:muted={!result.winner} title={result.text}>
@@ -390,7 +462,7 @@
 		color: var(--ink);
 	}
 	nav,
-	nav span {
+	.view {
 		display: flex;
 		gap: 4px;
 	}
@@ -398,7 +470,7 @@
 		margin-bottom: 12px;
 	}
 	/* What the cells show is theirs, so its control sits at the right, over them. */
-	nav span {
+	.view {
 		position: relative;
 		margin-left: auto;
 	}
@@ -410,7 +482,7 @@
 		z-index: 4;
 		display: grid;
 		gap: 2px;
-		width: 200px;
+		min-width: 200px;
 		padding: 8px 12px;
 		border-radius: 10px;
 		background: white;
@@ -427,6 +499,31 @@
 	.menu input {
 		margin: 0;
 		accent-color: var(--brand);
+	}
+	.menu > button {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		padding: 4px 6px;
+		color: var(--ink-3);
+		&:hover {
+			background: rgb(17 24 39 / 0.05);
+		}
+		&.on {
+			color: var(--ink);
+		}
+		:global(svg) {
+			font-size: 10px;
+		}
+		&.reset {
+			margin-top: 4px;
+			border-top: 1px solid var(--line);
+			border-radius: 0;
+			color: var(--brand);
+		}
+	}
+	nav .sorted {
+		color: var(--brand);
 	}
 	nav button {
 		padding: 6px 12px;
@@ -565,6 +662,21 @@
 	}
 	td button:hover {
 		text-decoration: underline dotted;
+	}
+	/* A heading that sorts: its arrow while it does. */
+	.sort {
+		padding: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		color: inherit;
+		cursor: pointer;
+		&:hover {
+			color: var(--ink);
+		}
+		:global(svg) {
+			margin-left: 4px;
+		}
 	}
 	/* A heading's ⓘ, quiet until it is pointed at. */
 	.info {
