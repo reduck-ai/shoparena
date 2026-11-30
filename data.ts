@@ -83,11 +83,11 @@ export function index(runs: Run[], tasks: Task[]): TaskTrials[] {
 export const readSession = (transcript: string): Session => JSON.parse(readFileSync(transcript, "utf8"));
 
 export function withSession({ transcript, ...run }: Recorded): RunWithSession {
-	const { ask, start, durationMs, steps, models, context } = readSession(transcript);
+	const { ask, start, durationMs, steps, context } = readSession(transcript);
 	return {
 		...run,
 		context: context.end,
 		calls: steps.filter((s) => s.kind === "tool").length,
-		session: { ask, start, durationMs, steps, models }
+		session: { ask, start, durationMs, steps }
 	};
 }

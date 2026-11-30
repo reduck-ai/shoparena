@@ -25,7 +25,6 @@
 		ARM_SITES,
 		armLogo,
 		best,
-		modelName,
 		verdictLabel,
 		outcome,
 		type RunWithSession,
@@ -106,9 +105,7 @@
 					</button>
 				{:else}
 				<header>
-					<span>
-						<a class="arm" href={ARM_SITES[run.arm]?.url} target="_blank" rel="noreferrer" style:--logo={armLogo(run.arm)}><strong>{ARM_NAMES[run.arm]}</strong></a>
-						<span class="model">· {run.session.models.map(modelName).join(", ")}</span>					</span>
+					<a class="arm" href={ARM_SITES[run.arm]?.url} target="_blank" rel="noreferrer" style:--logo={armLogo(run.arm)}><strong>{ARM_NAMES[run.arm]}</strong></a>
 					<span class="actions">
 						{#if done && closed.has(run.id)}
 							<button
@@ -288,9 +285,6 @@
 	}
 	a.arm:hover {
 		text-decoration: underline;
-	}
-	.model {
-		color: #7b7a74;
 	}
 	/* Over the covered lane, its veil included. */
 	.stage {

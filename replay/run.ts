@@ -20,7 +20,7 @@ export type Run = {
 	answer: string;
 };
 
-export type RunWithSession = Run & { session: Chat & { models: string[] } };
+export type RunWithSession = Run & { session: Chat };
 
 /** The newest run of each arm on one prompt of a task: what the page compares. Its id is the
  *  folder of its newest run. */
@@ -113,12 +113,3 @@ export function outcome(runs: Run[]): { winner: Run | null; lines: Line[]; text:
 export const latest = (task: TaskTrials): Trial =>
 	task.trials.find((t) => t.runs.length > 1) ?? task.trials[0];
 
-
-/** A model id as people say it: `claude-opus-5-5` is "Opus 5.5". An id of another shape is
- *  shown as it is. */
-export function modelName(id: string): string {
-	const m = id.match(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/);
-	if (!m) return id;
-	const [, family, major, minor] = m;
-	return `${family[0].toUpperCase()}${family.slice(1)} ${major}${minor ? `.${minor}` : ""}`;
-}
